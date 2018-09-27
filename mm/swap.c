@@ -44,7 +44,7 @@
 #include <trace/events/pagemap.h>
 
 /* How many pages do we try to swap or page in/out together? */
-int page_cluster;
+int page_cluster = 0;
 
 /* Protecting only lru_rotate.pvec which requires disabling interrupts */
 struct lru_rotate {
