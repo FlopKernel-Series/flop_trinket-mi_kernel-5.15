@@ -45,6 +45,7 @@
 #include <linux/ctype.h>
 #include <linux/uio.h>
 #include <linux/sched/clock.h>
+#include <linux/timekeeping.h>
 #include <linux/sched/debug.h>
 #include <linux/sched/task_stack.h>
 
@@ -2167,7 +2168,7 @@ int vprintk_store(int facility, int level,
 	 * close to the call of printk(). This provides a more deterministic
 	 * timestamp with respect to the caller.
 	 */
-	ts_nsec = local_clock();
+	ts_nsec = local_clock() + get_total_sleep_time_nsec();
 
 	if (!printk_enter_irqsave(recursion_ptr, irqflags))
 		return 0;
