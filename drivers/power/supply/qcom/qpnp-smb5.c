@@ -923,7 +923,7 @@ static int smb5_usb_set_prop(struct power_supply *psy,
 			chg->qc3p5_detected_mw = val->intval;
 		break;
 	default:
-		pr_err("Set prop %d is not supported in usb psy\n",
+		pr_debug("Set prop %d is not supported in usb psy\n",
 				psp);
 		rc = -EINVAL;
 		break;
@@ -1038,7 +1038,7 @@ static int smb5_usb_port_set_prop(struct power_supply *psy,
 
 	switch (psp) {
 	default:
-		pr_err_ratelimited("Set prop %d is not supported in pc_port\n",
+		pr_debug("Set prop %d is not supported in pc_port\n",
 				psp);
 		rc = -EINVAL;
 		break;
