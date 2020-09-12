@@ -240,6 +240,9 @@ static ssize_t qpnp_vib_store_vmax(struct device *dev,
 static struct device_attribute qpnp_vib_attrs =
 	__ATTR(vmax_mv, 0644, qpnp_vib_show_vmax, qpnp_vib_store_vmax);
 
+static struct device_attribute qpnp_vib_vtg_attr =
+	__ATTR(vtg_level, 0664, qpnp_vib_show_vmax, qpnp_vib_store_vmax);
+
 static int qpnp_vib_parse_dt(struct device *dev, struct vib_ldo_chip *chip)
 {
 	int ret;
@@ -378,6 +381,14 @@ static int qpnp_vibrator_ldo_probe(struct platform_device *pdev)
 			&qpnp_vib_attrs.attr);
 	if (ret < 0) {
 		dev_err(&pdev->dev, "Error in creating sysfs file, ret=%d\n",
+			ret);
+		goto sysfs_fail;
+	}
+
+	ret = sysfs_create_file(&chip->cdev.dev->kobj,
+			&qpnp_vib_vtg_attr.attr);
+	if (ret < 0) {
+		dev_err(&pdev->dev, "Error in creating vtg_level sysfs file, ret=%d\n",
 			ret);
 		goto sysfs_fail;
 	}
