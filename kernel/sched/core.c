@@ -3259,6 +3259,36 @@ unlock:
 }
 
 /*
+ * Calls to sched_migrate_to_cpumask_start() cannot nest. This can only be used
+ * in process context.
+ */
+void sched_migrate_to_cpumask_start(struct cpumask *old_mask,
+				    const struct cpumask *dest)
+{
+	struct task_struct *p = current;
+
+	raw_spin_lock_irq(&p->pi_lock);
+	cpumask_copy(old_mask, &p->cpus_mask);
+	raw_spin_unlock_irq(&p->pi_lock);
+
+	set_cpus_allowed_ptr(p, dest);
+}
+
+void sched_migrate_to_cpumask_end(const struct cpumask *old_mask,
+				  const struct cpumask *dest)
+{
+	struct task_struct *p = current;
+	struct rq_flags rf;
+	struct rq *rq;
+
+	rq = task_rq_lock(p, &rf);
+	if (cpumask_equal(&p->cpus_mask, dest) &&
+	    cpumask_intersects(old_mask, cpu_online_mask))
+		do_set_cpus_allowed(p, old_mask);
+	task_rq_unlock(rq, p, &rf);
+}
+
+/*
  * Cross migrate two tasks
  */
 int migrate_swap(struct task_struct *cur, struct task_struct *p,

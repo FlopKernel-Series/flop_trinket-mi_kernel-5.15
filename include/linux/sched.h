@@ -1861,6 +1861,10 @@ extern void release_user_cpus_ptr(struct task_struct *p);
 extern int dl_task_check_affinity(struct task_struct *p, const struct cpumask *mask);
 extern void force_compatible_cpus_allowed_ptr(struct task_struct *p);
 extern void relax_compatible_cpus_allowed_ptr(struct task_struct *p);
+extern void sched_migrate_to_cpumask_start(struct cpumask *old_mask,
+					   const struct cpumask *dest);
+extern void sched_migrate_to_cpumask_end(const struct cpumask *old_mask,
+					 const struct cpumask *dest);
 #else
 static inline void do_set_cpus_allowed(struct task_struct *p, const struct cpumask *new_mask)
 {
@@ -1870,6 +1874,14 @@ static inline int set_cpus_allowed_ptr(struct task_struct *p, const struct cpuma
 	if (!cpumask_test_cpu(0, new_mask))
 		return -EINVAL;
 	return 0;
+}
+static inline void sched_migrate_to_cpumask_start(struct cpumask *old_mask,
+						  const struct cpumask *dest)
+{
+}
+static inline void sched_migrate_to_cpumask_end(const struct cpumask *old_mask,
+						const struct cpumask *dest)
+{
 }
 static inline int dup_user_cpus_ptr(struct task_struct *dst, struct task_struct *src, int node)
 {
