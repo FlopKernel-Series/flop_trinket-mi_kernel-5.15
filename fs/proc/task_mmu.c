@@ -159,6 +159,8 @@ static void *m_start(struct seq_file *m, loff_t *ppos)
 		return ERR_PTR(-EINTR);
 	}
 
+	sched_migrate_to_cpumask_start(&priv->old_cpus_allowed, cpu_lp_mask);
+
 	hold_task_mempolicy(priv);
 	priv->tail_vma = get_gate_vma(mm);
 
@@ -197,6 +199,7 @@ static void m_stop(struct seq_file *m, void *v)
 	release_task_mempolicy(priv);
 	mmap_read_unlock(mm);
 	mmput(mm);
+	sched_migrate_to_cpumask_end(&priv->old_cpus_allowed, cpu_lp_mask);
 	put_task_struct(priv->task);
 	priv->task = NULL;
 }
