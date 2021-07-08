@@ -23,6 +23,9 @@
 #include <linux/pstore.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
+#ifdef CONFIG_PSTORE_LAST_KMSG
+#include <linux/proc_fs.h>
+#endif
 
 #include "internal.h"
 
@@ -173,6 +176,29 @@ static const struct file_operations pstore_file_operations = {
 	.release	= seq_release,
 };
 
+#ifdef CONFIG_PSTORE_LAST_KMSG
+static char *console_buffer;
+static ssize_t console_bufsize;
+
+static ssize_t last_kmsg_read(struct file *file, char __user *buf,
+			      size_t len, loff_t *offset)
+{
+	ssize_t ret;
+
+	mutex_lock(&records_list_lock);
+	ret = simple_read_from_buffer(buf, len, offset,
+				      console_buffer, console_bufsize);
+	mutex_unlock(&records_list_lock);
+
+	return ret;
+}
+
+static const struct proc_ops last_kmsg_ops = {
+	.proc_read	= last_kmsg_read,
+	.proc_lseek	= default_llseek,
+};
+#endif
+
 /*
  * When a file is unlinked from our file system we call the
  * platform driver to erase the record from persistent store.
@@ -188,10 +214,18 @@ static int pstore_unlink(struct inode *dir, struct dentry *dentry)
 
 	/* Make sure we can't race while removing this file. */
 	mutex_lock(&records_list_lock);
-	if (!list_empty(&p->list))
+	if (!list_empty(&p->list)) {
 		list_del_init(&p->list);
-	else
+#ifdef CONFIG_PSTORE_LAST_KMSG
+		if (record->type == PSTORE_TYPE_CONSOLE &&
+		    record->buf == console_buffer) {
+			console_buffer = NULL;
+			console_bufsize = 0;
+		}
+#endif
+	} else {
 		rc = -ENOENT;
+	}
 	p->dentry = NULL;
 	mutex_unlock(&records_list_lock);
 	if (rc)
@@ -321,6 +355,13 @@ int pstore_put_backend_records(struct pstore_info *psi)
 	list_for_each_entry_safe(pos, tmp, &records_list, list) {
 		if (pos->record->psi == psi) {
 			list_del_init(&pos->list);
+#ifdef CONFIG_PSTORE_LAST_KMSG
+			if (pos->record->type == PSTORE_TYPE_CONSOLE &&
+			    pos->record->buf == console_buffer) {
+				console_buffer = NULL;
+				console_bufsize = 0;
+			}
+#endif
 			d_invalidate(pos->dentry);
 			simple_unlink(d_inode(root), pos->dentry);
 			pos->dentry = NULL;
@@ -390,6 +431,12 @@ int pstore_mkfile(struct dentry *root, struct pstore_record *record)
 	d_add(dentry, inode);
 
 	list_add(&private->list, &records_list);
+#ifdef CONFIG_PSTORE_LAST_KMSG
+	if (record->type == PSTORE_TYPE_CONSOLE) {
+		console_buffer = record->buf;
+		console_bufsize = size;
+	}
+#endif
 	mutex_unlock(&records_list_lock);
 
 	return 0;
@@ -470,6 +517,10 @@ static void pstore_kill_sb(struct super_block *sb)
 
 	mutex_lock(&records_list_lock);
 	INIT_LIST_HEAD(&records_list);
+#ifdef CONFIG_PSTORE_LAST_KMSG
+	console_buffer = NULL;
+	console_bufsize = 0;
+#endif
 	mutex_unlock(&records_list_lock);
 
 	mutex_unlock(&pstore_sb_lock);
@@ -492,8 +543,15 @@ int __init pstore_init_fs(void)
 		goto out;
 
 	err = register_filesystem(&pstore_fs_type);
-	if (err < 0)
+	if (err < 0) {
 		sysfs_remove_mount_point(fs_kobj, "pstore");
+		goto out;
+	}
+
+#ifdef CONFIG_PSTORE_LAST_KMSG
+	if (!proc_create("last_kmsg", 0444, NULL, &last_kmsg_ops))
+		pr_err("Failed to create last_kmsg\n");
+#endif
 
 out:
 	return err;
@@ -501,6 +559,9 @@ out:
 
 void __exit pstore_exit_fs(void)
 {
+#ifdef CONFIG_PSTORE_LAST_KMSG
+	remove_proc_entry("last_kmsg", NULL);
+#endif
 	unregister_filesystem(&pstore_fs_type);
 	sysfs_remove_mount_point(fs_kobj, "pstore");
 }
