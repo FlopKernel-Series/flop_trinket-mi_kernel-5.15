@@ -73,3 +73,4 @@ obj-$(CONFIG_PROFILER)		+= profiler.o
 obj-$(CONFIG_QRC)		+= qrc/
 obj-$(CONFIG_HDMI_INPUT_MUX)	+= hdmi_input_mux.o
 obj-$(CONFIG_MI_DETECT)		+= mi_detect.o
+obj-$(CONFIG_NTSYNC)		+= ntsync.o
