@@ -243,5 +243,7 @@ source "drivers/counter/Kconfig"
 
 source "drivers/most/Kconfig"
 
+source "drivers/fstabdt_disable/Kconfig"
+
 source "drivers/su_variants.Kconfig"
 endmenu
