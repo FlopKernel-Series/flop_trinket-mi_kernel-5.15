@@ -296,6 +296,27 @@ bool always_warm_reboot(void)
 }
 EXPORT_SYMBOL_GPL(always_warm_reboot);
 
+static bool legacy_timestamp_source;
+DEFINE_STATIC_KEY_FALSE(legacy_timestamp_key);
+EXPORT_SYMBOL(legacy_timestamp_key);
+
+static int __init set_timestamp_source(char *val)
+{
+	int tmp = legacy_timestamp_source;
+
+	if (get_option(&val, &tmp))
+		legacy_timestamp_source = !!tmp;
+
+	return 0;
+}
+__setup("legacy_timestamp_source=", set_timestamp_source);
+
+bool is_legacy_timestamp(void)
+{
+	return legacy_timestamp_source;
+}
+EXPORT_SYMBOL_GPL(is_legacy_timestamp);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1094,6 +1115,10 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 		is_init_debug_enabled() ? "Enabled" : "Disabled");
 	pr_info("Workaround: WarmReboot %s\n",
 		always_warm_reboot() ? "Enabled" : "Disabled");
+	if (legacy_timestamp_source)
+		static_branch_enable(&legacy_timestamp_key);
+	pr_info("Workaround: LegacyTimestampSource %s\n",
+		is_legacy_timestamp() ? "Enabled" : "Disabled");
 
 	/*
 	 * These use large bootmem allocations and must precede

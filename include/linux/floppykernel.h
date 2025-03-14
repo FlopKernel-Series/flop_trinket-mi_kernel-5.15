@@ -2,6 +2,7 @@
 #ifndef _FLOPPYKERNEL_H
 #define _FLOPPYKERNEL_H
 
+#include <linux/jump_label.h>
 #include <linux/types.h>
 
 enum fk_selinux_mode {
@@ -16,5 +17,12 @@ const char *get_bpf_spoof_version(void);
 bool init_protection_enabled(void);
 bool is_init_debug_enabled(void);
 bool always_warm_reboot(void);
+bool is_legacy_timestamp(void);
+
+extern struct static_key_false legacy_timestamp_key;
+static inline bool is_legacy_timestamp_fast(void)
+{
+	return static_branch_unlikely(&legacy_timestamp_key);
+}
 
 #endif /* _FLOPPYKERNEL_H */
