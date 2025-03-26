@@ -277,6 +277,25 @@ bool is_init_debug_enabled(void)
 }
 EXPORT_SYMBOL_GPL(is_init_debug_enabled);
 
+static bool warm_reboot;
+
+static int __init set_warm_reboot(char *val)
+{
+	int tmp = warm_reboot;
+
+	if (get_option(&val, &tmp))
+		warm_reboot = !!tmp;
+
+	return 0;
+}
+__setup("warm_reboot=", set_warm_reboot);
+
+bool always_warm_reboot(void)
+{
+	return warm_reboot;
+}
+EXPORT_SYMBOL_GPL(always_warm_reboot);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1073,6 +1092,8 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 		init_protection_enabled() ? "Enabled" : "Disabled");
 	pr_info("Workaround: InitDebug %s\n",
 		is_init_debug_enabled() ? "Enabled" : "Disabled");
+	pr_info("Workaround: WarmReboot %s\n",
+		always_warm_reboot() ? "Enabled" : "Disabled");
 
 	/*
 	 * These use large bootmem allocations and must precede

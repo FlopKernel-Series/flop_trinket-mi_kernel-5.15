@@ -15,5 +15,6 @@ int is_bpf_spoof_enabled(void);
 const char *get_bpf_spoof_version(void);
 bool init_protection_enabled(void);
 bool is_init_debug_enabled(void);
+bool always_warm_reboot(void);
 
 #endif /* _FLOPPYKERNEL_H */
