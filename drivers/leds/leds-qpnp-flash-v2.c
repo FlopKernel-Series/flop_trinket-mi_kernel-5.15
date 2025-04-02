@@ -194,6 +194,7 @@
 #define MAX_IRES_LEVELS					4
 #define FLASH_BST_PWM_OVRHD_MIN_UV			300000
 #define FLASH_BST_PWM_OVRHD_MAX_UV			600000
+#define DEFAULT_TORCH_STRENGTH				232
 
 /* notifier call chain for flash-led irqs */
 static ATOMIC_NOTIFIER_HEAD(irq_notifier_list);
@@ -256,6 +257,8 @@ struct flash_node_data {
 	u8				current_reg_val;
 	u8				strobe_ctrl;
 	u8				strobe_sel;
+	int				custom_brightness;
+	bool				custom_brightness_userspace_set;
 	enum flash_led_type		type;
 	bool				led_on;
 };
@@ -1367,6 +1370,10 @@ static void qpnp_flash_led_node_set(struct flash_node_data *fnode, int value)
 	fnode->ires_idx = fnode->default_ires_idx;
 	fnode->ires_ua = fnode->default_ires_ua;
 
+	if (fnode->type == FLASH_LED_TYPE_TORCH &&
+	    fnode->custom_brightness_userspace_set)
+		prgm_current_ma = (value > 0) ? fnode->custom_brightness : 0;
+
 	prgm_current_ma = min(prgm_current_ma, fnode->max_current);
 	if (prgm_current_ma > max_ires_curr_ma_table[fnode->ires_idx]) {
 		/* find the matching ires */
@@ -1389,8 +1396,7 @@ static void qpnp_flash_led_node_set(struct flash_node_data *fnode, int value)
 	fnode->cdev.brightness = prgm_current_ma;
 	fnode->current_reg_val = get_current_reg_code(prgm_current_ma,
 					fnode->ires_ua);
-	if (prgm_current_ma)
-		fnode->led_on = true;
+	fnode->led_on = (fnode->current_ma > 0);
 
 	if (led->pmic_type != PMI632 &&
 	       led->pdata->chgr_mitigation_sel == FLASH_SW_CHARGER_MITIGATION) {
@@ -1921,6 +1927,57 @@ static ssize_t qpnp_flash_led_max_current_show(struct device *dev,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", max_current);
 }
 
+static ssize_t custom_brightness_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct flash_node_data *fnode = container_of(led_cdev, struct flash_node_data, cdev);
+	struct qpnp_flash_led *led = dev_get_drvdata(&fnode->pdev->dev);
+	int value;
+
+	spin_lock(&led->lock);
+	value = fnode->custom_brightness;
+	spin_unlock(&led->lock);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", value);
+}
+
+static ssize_t custom_brightness_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t size)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct flash_node_data *fnode = container_of(led_cdev, struct flash_node_data, cdev);
+	struct qpnp_flash_led *led = dev_get_drvdata(&fnode->pdev->dev);
+	int value, rc;
+
+	rc = kstrtoint(buf, 10, &value);
+	if (rc)
+		return rc;
+
+	spin_lock(&led->lock);
+	fnode->custom_brightness = value;
+	fnode->custom_brightness_userspace_set = true;
+	spin_unlock(&led->lock);
+
+	return size;
+}
+
+static DEVICE_ATTR_RW(custom_brightness);
+
+static struct attribute *torch_attrs[] = {
+	&dev_attr_custom_brightness.attr,
+	NULL,
+};
+
+static const struct attribute_group torch_attr_group = {
+	.attrs = torch_attrs,
+};
+
+static const struct attribute_group *torch_attr_groups[] = {
+	&torch_attr_group,
+	NULL,
+};
+
 /* sysfs attributes exported by flash_led */
 static struct device_attribute qpnp_flash_led_attrs[] = {
 	__ATTR(max_current, 0664, qpnp_flash_led_max_current_show, NULL),
@@ -2150,6 +2207,11 @@ static int qpnp_flash_led_parse_each_led_dt(struct qpnp_flash_led *led,
 	rc = qpnp_flash_led_parse_label_dt(fnode, node);
 	if (rc < 0)
 		return rc;
+
+	if (fnode->type == FLASH_LED_TYPE_TORCH) {
+		fnode->custom_brightness = DEFAULT_TORCH_STRENGTH;
+		fnode->cdev.groups = torch_attr_groups;
+	}
 
 	rc = of_property_read_u32(node, "qcom,id", &val);
 	if (!rc) {
