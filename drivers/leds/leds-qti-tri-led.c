@@ -405,48 +405,80 @@ static const struct attribute *breath_attrs[] = {
 
 static int qpnp_tri_led_register(struct qpnp_tri_led_chip *chip)
 {
-	struct qpnp_led_dev *led;
-	int rc, i, j;
+	struct qpnp_led_dev *w = &chip->leds[0], *r;
+	int rc;
 
-	for (i = 0; i < chip->num_leds; i++) {
-		led = &chip->leds[i];
-		mutex_init(&led->lock);
-		led->cdev.name = led->label;
-		led->cdev.max_brightness = LED_FULL;
-		led->cdev.brightness_set_blocking = qpnp_tri_led_set_brightness;
-		led->cdev.brightness_get = qpnp_tri_led_get_brightness;
-		led->cdev.blink_set = qpnp_tri_led_set_blink;
-		led->cdev.default_trigger = led->default_trigger;
-		led->cdev.brightness = LED_OFF;
+	mutex_init(&w->lock);
+	w->cdev.name = "white";
+	w->cdev.max_brightness = LED_FULL;
+	w->cdev.brightness_set_blocking = qpnp_tri_led_set_brightness;
+	w->cdev.brightness_get = qpnp_tri_led_get_brightness;
+	w->cdev.blink_set = qpnp_tri_led_set_blink;
+	w->cdev.default_trigger = w->default_trigger;
+	w->cdev.brightness = LED_OFF;
 
-		rc = devm_led_classdev_register(chip->dev, &led->cdev);
+	rc = devm_led_classdev_register(chip->dev, &w->cdev);
+	if (rc < 0) {
+		dev_err(chip->dev, "white led class device registering failed, rc=%d\n",
+				rc);
+		mutex_destroy(&w->lock);
+		return rc;
+	}
+
+	rc = qpnp_lpg_pwm_get_output_types_supported(w->pwm_dev);
+	if (rc > 0 && (rc & PWM_OUTPUT_MODULATED)) {
+		rc = sysfs_create_files(&w->cdev.dev->kobj, breath_attrs);
 		if (rc < 0) {
-			dev_err(chip->dev, "%s led class device registering failed, rc=%d\n",
-							led->label, rc);
-			goto err_out;
+			dev_err(chip->dev, "Create breath file for white led failed, rc=%d\n",
+					rc);
+			mutex_destroy(&w->lock);
+			return rc;
 		}
+	}
 
-		rc = qpnp_lpg_pwm_get_output_types_supported(led->pwm_dev);
-		if (rc > 0 && (rc & PWM_OUTPUT_MODULATED)) {
-			rc = sysfs_create_files(&led->cdev.dev->kobj,
-					breath_attrs);
-			if (rc < 0) {
-				dev_err(chip->dev, "Create breath file for %s led failed, rc=%d\n",
-						led->label, rc);
-				goto err_out;
-			}
+	r = devm_kzalloc(chip->dev, sizeof(*r), GFP_KERNEL);
+	if (!r) {
+		sysfs_remove_files(&w->cdev.dev->kobj, breath_attrs);
+		mutex_destroy(&w->lock);
+		return -ENOMEM;
+	}
+	r->pwm_dev = w->pwm_dev;
+	r->pwm_setting = w->pwm_setting;
+	r->chip = w->chip;
+	r->label = "red";
+	r->default_trigger = w->default_trigger;
+	r->id = w->id;
+	mutex_init(&r->lock);
+	r->cdev.name = "red";
+	r->cdev.max_brightness = LED_FULL;
+	r->cdev.brightness_set_blocking = qpnp_tri_led_set_brightness;
+	r->cdev.brightness_get = qpnp_tri_led_get_brightness;
+	r->cdev.blink_set = qpnp_tri_led_set_blink;
+	r->cdev.default_trigger = r->default_trigger;
+	r->cdev.brightness = LED_OFF;
+
+	rc = devm_led_classdev_register(chip->dev, &r->cdev);
+	if (rc < 0) {
+		dev_err(chip->dev, "red alias registering failed, rc=%d\n", rc);
+		goto fail;
+	}
+
+	rc = qpnp_lpg_pwm_get_output_types_supported(r->pwm_dev);
+	if (rc > 0 && (rc & PWM_OUTPUT_MODULATED)) {
+		rc = sysfs_create_files(&r->cdev.dev->kobj, breath_attrs);
+		if (rc < 0) {
+			dev_err(chip->dev, "Create breath file for red led failed, rc=%d\n",
+					rc);
+			mutex_destroy(&r->lock);
+			goto fail;
 		}
 	}
 
 	return 0;
 
-err_out:
-	for (j = 0; j <= i; j++) {
-		if (j < i)
-			sysfs_remove_files(&chip->leds[j].cdev.dev->kobj,
-					breath_attrs);
-		mutex_destroy(&chip->leds[j].lock);
-	}
+fail:
+	sysfs_remove_files(&w->cdev.dev->kobj, breath_attrs);
+	mutex_destroy(&w->lock);
 	return rc;
 }
 
