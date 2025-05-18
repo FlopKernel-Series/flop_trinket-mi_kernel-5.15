@@ -317,6 +317,25 @@ bool is_legacy_timestamp(void)
 }
 EXPORT_SYMBOL_GPL(is_legacy_timestamp);
 
+static bool disable_msm_perf;
+
+static int __init set_disable_msm_perf(char *val)
+{
+	int tmp = disable_msm_perf;
+
+	if (get_option(&val, &tmp))
+		disable_msm_perf = !!tmp;
+
+	return 0;
+}
+__setup("no_msm_perf_boost=", set_disable_msm_perf);
+
+bool msm_perf_disabled(void)
+{
+	return disable_msm_perf;
+}
+EXPORT_SYMBOL_GPL(msm_perf_disabled);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1119,6 +1138,8 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 		static_branch_enable(&legacy_timestamp_key);
 	pr_info("Workaround: LegacyTimestampSource %s\n",
 		is_legacy_timestamp() ? "Enabled" : "Disabled");
+	pr_info("Workaround: NoMsmPerfBoost %s\n",
+		msm_perf_disabled() ? "Enabled" : "Disabled");
 
 	/*
 	 * These use large bootmem allocations and must precede

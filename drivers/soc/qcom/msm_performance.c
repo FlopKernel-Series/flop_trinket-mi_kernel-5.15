@@ -4,6 +4,7 @@
  */
 
 #include <linux/init.h>
+#include <linux/floppykernel.h>
 #include <linux/notifier.h>
 #include <linux/cpu.h>
 #include <linux/moduleparam.h>
@@ -329,6 +330,9 @@ static ssize_t set_cpu_min_freq(struct kobject *kobj,
 	struct cpu_status *i_cpu_stats;
 	struct freq_qos_request *req;
 	int ret = 0;
+
+	if (msm_perf_disabled())
+		return count;
 
 	mutex_lock(&freq_pmqos_lock);
 	if (!ready_for_freq_updates) {
