@@ -706,6 +706,9 @@ static void __init do_populate_rootfs(void *unused, async_cookie_t cookie)
 	char *err;
 
 #ifdef CONFIG_INIT_SKIP_INITRAMFS
+	if (strstr(saved_command_line, "tsinit"))
+		do_skip_initramfs = 0;
+
 	if (do_skip_initramfs) {
 		default_rootfs();
 		goto done;
