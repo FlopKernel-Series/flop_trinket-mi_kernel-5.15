@@ -336,6 +336,25 @@ bool msm_perf_disabled(void)
 }
 EXPORT_SYMBOL_GPL(msm_perf_disabled);
 
+static bool legacy_ir_hal;
+
+static int __init set_legacy_ir_hal(char *val)
+{
+	int tmp = legacy_ir_hal;
+
+	if (get_option(&val, &tmp))
+		legacy_ir_hal = !!tmp;
+
+	return 0;
+}
+__setup("legacy_ir_hal=", set_legacy_ir_hal);
+
+bool is_using_legacy_ir_hal(void)
+{
+	return legacy_ir_hal;
+}
+EXPORT_SYMBOL_GPL(is_using_legacy_ir_hal);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1140,6 +1159,8 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 		is_legacy_timestamp() ? "Enabled" : "Disabled");
 	pr_info("Workaround: NoMsmPerfBoost %s\n",
 		msm_perf_disabled() ? "Enabled" : "Disabled");
+	pr_info("Workaround: LegacyIrHal %s\n",
+		is_using_legacy_ir_hal() ? "Enabled" : "Disabled");
 
 	/*
 	 * These use large bootmem allocations and must precede

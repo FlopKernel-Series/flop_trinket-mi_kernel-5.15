@@ -17,6 +17,7 @@
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/of.h>
 #include <linux/property.h>
 #include <linux/slab.h>
 #include <linux/compat.h>
@@ -25,6 +26,7 @@
 #include <linux/spi/spidev.h>
 
 #include <linux/uaccess.h>
+#include <linux/floppykernel.h>
 
 
 /*
@@ -725,6 +727,7 @@ static const struct of_device_id spidev_dt_ids[] = {
 	{ .compatible = "rohm,dh2228fv", .data = &spidev_of_check },
 	{ .compatible = "semtech,sx1301", .data = &spidev_of_check },
 	{ .compatible = "silabs,em3581", .data = &spidev_of_check },
+	{ .compatible = "xiaomi,ginkgo-ir-spidev", .data = &spidev_of_check },
 	{},
 };
 MODULE_DEVICE_TABLE(of, spidev_dt_ids);
@@ -758,6 +761,13 @@ static int spidev_probe(struct spi_device *spi)
 	struct spidev_data	*spidev;
 	int			status;
 	unsigned long		minor;
+
+	if (spi->dev.of_node &&
+	    of_device_is_compatible(spi->dev.of_node, "xiaomi,ginkgo-ir-spidev") &&
+	    !is_using_legacy_ir_hal()) {
+		dev_info(&spi->dev, "LIRC-based HAL active, spidev yielding for this device.\n");
+		return -ENODEV;
+	}
 
 	match = device_get_match_data(&spi->dev);
 	if (match) {

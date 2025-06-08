@@ -19,6 +19,7 @@ bool is_init_debug_enabled(void);
 bool always_warm_reboot(void);
 bool is_legacy_timestamp(void);
 bool msm_perf_disabled(void);
+bool is_using_legacy_ir_hal(void);
 
 extern struct static_key_false legacy_timestamp_key;
 static inline bool is_legacy_timestamp_fast(void)
