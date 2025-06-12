@@ -418,6 +418,9 @@ static ssize_t set_cpu_max_freq(struct kobject *kobj,
 	struct freq_qos_request *req;
 	int ret = 0;
 
+	if (msm_perf_disabled())
+		return count;
+
 	mutex_lock(&freq_pmqos_lock);
 	if (!ready_for_freq_updates) {
 		ret = freq_qos_request_init();
