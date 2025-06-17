@@ -29,6 +29,7 @@
 #include <linux/firmware.h>
 #include <linux/string.h>
 #include <linux/debugfs.h>
+#include <linux/floppykernel.h>
 #include <linux/rculist.h>
 #include <linux/remoteproc.h>
 #include <linux/iommu.h>
@@ -1960,6 +1961,14 @@ int rproc_trigger_recovery(struct rproc *rproc)
 	const struct firmware *firmware_p;
 	struct device *dev = &rproc->dev;
 	int ret;
+
+	if (is_modem_dead() && rproc->name &&
+	    (!strcmp(rproc->name, "modem") ||
+	     strstr(rproc->name, "remoteproc-mss"))) {
+		dev_warn(dev, "dead_modem: ignoring recovery request for %s\n",
+			 rproc->name);
+		return 0;
+	}
 
 	ret = mutex_lock_interruptible(&rproc->lock);
 	if (ret)

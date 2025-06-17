@@ -355,6 +355,25 @@ bool is_using_legacy_ir_hal(void)
 }
 EXPORT_SYMBOL_GPL(is_using_legacy_ir_hal);
 
+static bool dead_modem;
+
+static int __init set_dead_modem(char *val)
+{
+	int tmp = dead_modem;
+
+	if (get_option(&val, &tmp))
+		dead_modem = !!tmp;
+
+	return 0;
+}
+__setup("dead_modem=", set_dead_modem);
+
+bool is_modem_dead(void)
+{
+	return dead_modem;
+}
+EXPORT_SYMBOL_GPL(is_modem_dead);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
