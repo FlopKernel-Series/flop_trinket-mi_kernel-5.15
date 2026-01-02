@@ -143,11 +143,16 @@ static struct attribute_group attr_group = {
 static struct kobject *device_kobj;
 #endif
 
-static int __init mi_detect_initcall(void)
+static int __init mi_detect_early_initcall(void)
 {
 	mi_detect_init();
+	return 0;
+}
+pure_initcall(mi_detect_early_initcall);
 
 #ifdef CONFIG_MI_DETECT_SYSFS
+static int __init mi_detect_sysfs_initcall(void)
+{
 	device_kobj = kobject_create_and_add("mi_detect", kernel_kobj);
 	if (device_kobj) {
 		int ret = sysfs_create_group(device_kobj, &attr_group);
@@ -159,11 +164,11 @@ static int __init mi_detect_initcall(void)
 			device_kobj = NULL;
 		}
 	}
-#endif
 
 	return 0;
 }
-rootfs_initcall(mi_detect_initcall);
+rootfs_initcall(mi_detect_sysfs_initcall);
+#endif
 
 static void __exit mi_detect_exit(void)
 {
