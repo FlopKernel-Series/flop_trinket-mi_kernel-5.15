@@ -131,6 +131,9 @@ build() {
     if [ "$DROIDSPACES" = "1" ] && [ "$DO_REGEN" != "1" ] && [ -f "arch/arm64/configs/droidspaces.config" ]; then
         merge_frags+=("arch/arm64/configs/droidspaces.config")
     fi
+    if [ "$CKB_CRASHKEY" = "1" ] && [ "$DO_REGEN" != "1" ] && [ -f "arch/arm64/configs/crash_key.config" ]; then
+        merge_frags+=("arch/arm64/configs/crash_key.config")
+    fi
 
     if [ "${#merge_frags[@]}" -gt 0 ]; then
         log_info "Merging fragments: ${merge_frags[*]}"
