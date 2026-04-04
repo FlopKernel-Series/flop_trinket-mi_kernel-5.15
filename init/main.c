@@ -239,6 +239,25 @@ int is_bpf_spoof_enabled(void)
 }
 EXPORT_SYMBOL(is_bpf_spoof_enabled);
 
+static bool init_protection = true;
+
+static int __init set_init_protection(char *val)
+{
+	int tmp = init_protection;
+
+	if (get_option(&val, &tmp))
+		init_protection = !!tmp;
+
+	return 0;
+}
+__setup("init_protection=", set_init_protection);
+
+bool init_protection_enabled(void)
+{
+	return init_protection;
+}
+EXPORT_SYMBOL_GPL(init_protection_enabled);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1030,6 +1049,9 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 			init_utsname()->release, get_bpf_spoof_version());
 	else
 		pr_info("Workaround: BpfSpoof Disabled\n");
+
+	pr_info("Workaround: InitProtection %s\n",
+		init_protection_enabled() ? "Enabled" : "Disabled");
 
 	/*
 	 * These use large bootmem allocations and must precede

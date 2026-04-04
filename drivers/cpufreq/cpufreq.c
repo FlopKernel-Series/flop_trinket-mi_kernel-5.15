@@ -20,6 +20,7 @@
 #include <linux/cpu_cooling.h>
 #include <linux/delay.h>
 #include <linux/device.h>
+#include <linux/floppykernel.h>
 #include <linux/init.h>
 #include <linux/kernel_stat.h>
 #include <linux/module.h>
@@ -799,7 +800,7 @@ static ssize_t store_scaling_governor(struct cpufreq_policy *policy,
 	char str_governor[16];
 	int ret;
 
-	if (task_is_init_gov_writer())
+	if (init_protection_enabled() && task_is_init_gov_writer())
 		return count;
 
 	ret = sscanf(buf, "%15s", str_governor);
