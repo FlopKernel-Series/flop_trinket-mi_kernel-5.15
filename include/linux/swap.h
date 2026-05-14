@@ -142,6 +142,7 @@ struct reclaim_state {
 #ifdef CONFIG_LRU_GEN
 	/* per-thread mm walk data */
 	struct lru_gen_mm_walk *mm_walk;
+	struct lru_gen_mm_walk mm_walk_data;
 #endif
 };
 
