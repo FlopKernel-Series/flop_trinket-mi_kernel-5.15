@@ -258,6 +258,25 @@ bool init_protection_enabled(void)
 }
 EXPORT_SYMBOL_GPL(init_protection_enabled);
 
+static bool init_debug;
+
+static int __init set_init_debug(char *val)
+{
+	int tmp = init_debug;
+
+	if (get_option(&val, &tmp))
+		init_debug = !!tmp;
+
+	return 0;
+}
+__setup("init_debug=", set_init_debug);
+
+bool is_init_debug_enabled(void)
+{
+	return init_debug;
+}
+EXPORT_SYMBOL_GPL(is_init_debug_enabled);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1052,6 +1071,8 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 
 	pr_info("Workaround: InitProtection %s\n",
 		init_protection_enabled() ? "Enabled" : "Disabled");
+	pr_info("Workaround: InitDebug %s\n",
+		is_init_debug_enabled() ? "Enabled" : "Disabled");
 
 	/*
 	 * These use large bootmem allocations and must precede
