@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
-/config_data
+/config_data_real
+/config_data_fake
 /kheaders.md5
 /gki_module_exported.h
 /gki_module_protected.h

@@ -142,17 +142,23 @@ KCOV_INSTRUMENT_stackleak.o := n
 
 obj-$(CONFIG_SCF_TORTURE_TEST) += scftorture.o
 
-$(obj)/configs.o: $(obj)/config_data.gz
+$(obj)/configs.o: $(obj)/config_data_real.gz $(obj)/config_data_fake.gz
 
-targets += config_data config_data.gz
-$(obj)/config_data.gz: $(obj)/config_data FORCE
+targets += config_data_real config_data_real.gz config_data_fake config_data_fake.gz
+$(obj)/config_data_real.gz: $(obj)/config_data_real FORCE
+	$(call if_changed,gzip)
+
+$(obj)/config_data_fake.gz: $(obj)/config_data_fake FORCE
 	$(call if_changed,gzip)
 
 filechk_cat = cat $<
 
 STOCK_DEFCONFIG := arch/arm64/configs/trinket-stock_defconfig
 
-$(obj)/config_data: $(srctree)/$(STOCK_DEFCONFIG) FORCE
+$(obj)/config_data_real: $(KCONFIG_CONFIG) FORCE
+	$(call filechk,cat)
+
+$(obj)/config_data_fake: $(srctree)/$(STOCK_DEFCONFIG) FORCE
 	$(call filechk,cat)
 
 $(obj)/kheaders.o: $(obj)/kheaders_data.tar.xz

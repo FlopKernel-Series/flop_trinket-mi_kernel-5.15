@@ -15,6 +15,7 @@
 #include <linux/seq_file.h>
 #include <linux/init.h>
 #include <linux/uaccess.h>
+#include <linux/sched.h>
 
 /*
  * "IKCFG_ST" and "IKCFG_ED" are used to extract the config data from
@@ -25,10 +26,15 @@ asm (
 "	.ascii \"IKCFG_ST\"			\n"
 "	.global kernel_config_data		\n"
 "kernel_config_data:				\n"
-"	.incbin \"kernel/config_data.gz\"	\n"
+"	.incbin \"kernel/config_data_real.gz\"	\n"
 "	.global kernel_config_data_end		\n"
 "kernel_config_data_end:			\n"
 "	.ascii \"IKCFG_ED\"			\n"
+"	.global kernel_config_data_fake		\n"
+"kernel_config_data_fake:			\n"
+"	.incbin \"kernel/config_data_fake.gz\"	\n"
+"	.global kernel_config_data_fake_end	\n"
+"kernel_config_data_fake_end:			\n"
 "	.popsection				\n"
 );
 
@@ -36,15 +42,25 @@ asm (
 
 extern char kernel_config_data;
 extern char kernel_config_data_end;
+extern char kernel_config_data_fake;
+extern char kernel_config_data_fake_end;
 
 static ssize_t
 ikconfig_read_current(struct file *file, char __user *buf,
 		      size_t len, loff_t * offset)
 {
-	return simple_read_from_buffer(buf, len, offset,
-				       &kernel_config_data,
-				       &kernel_config_data_end -
-				       &kernel_config_data);
+	const char *data;
+	size_t size;
+
+	if (!strcmp(current->comm, "system_server")) {
+		data = &kernel_config_data_fake;
+		size = &kernel_config_data_fake_end - &kernel_config_data_fake;
+	} else {
+		data = &kernel_config_data;
+		size = &kernel_config_data_end - &kernel_config_data;
+	}
+
+	return simple_read_from_buffer(buf, len, offset, data, size);
 }
 
 static const struct proc_ops config_gz_proc_ops = {
@@ -62,7 +78,9 @@ static int __init ikconfig_init(void)
 	if (!entry)
 		return -ENOMEM;
 
-	proc_set_size(entry, &kernel_config_data_end - &kernel_config_data);
+	proc_set_size(entry, max(&kernel_config_data_end - &kernel_config_data,
+				 &kernel_config_data_fake_end -
+				 &kernel_config_data_fake));
 
 	return 0;
 }
