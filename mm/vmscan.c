@@ -193,6 +193,23 @@ struct scan_control {
  */
 int vm_swappiness = 100;
 
+#define DEF_KSWAPD_THREADS_PER_NODE 2
+static int kswapd_threads = DEF_KSWAPD_THREADS_PER_NODE;
+static int __init kswapd_per_node_setup(char *str)
+{
+	int tmp;
+
+	if (kstrtoint(str, 0, &tmp) < 0)
+		return 0;
+
+	if (tmp > MAX_KSWAPD_THREADS || tmp <= 0)
+		return 0;
+
+	kswapd_threads = tmp;
+	return 1;
+}
+__setup("kswapd_per_node=", kswapd_per_node_setup);
+
 static void set_task_reclaim_state(struct task_struct *task,
 				   struct reclaim_state *rs)
 {
@@ -7380,28 +7397,64 @@ unsigned long shrink_all_memory(unsigned long nr_to_reclaim)
 }
 #endif /* CONFIG_HIBERNATION */
 
+static int kswapd_per_node_run(int nid, int threads)
+{
+	pg_data_t *pgdat = NODE_DATA(nid);
+	struct task_struct *task;
+	int hid;
+
+	for (hid = 0; hid < threads; hid++) {
+		if (pgdat->mkswapd[hid])
+			continue;
+
+		if (!hid)
+			task = kthread_run(kswapd, pgdat, "kswapd%d", nid);
+		else
+			task = kthread_run(kswapd, pgdat, "kswapd%d:%d", nid, hid);
+
+		if (IS_ERR(task)) {
+			WARN_ON(system_state < SYSTEM_RUNNING);
+			pr_err("Failed to start kswapd%d on node %d: %ld\n",
+			       hid, nid, PTR_ERR(task));
+			return PTR_ERR(task);
+		}
+
+		pgdat->mkswapd[hid] = task;
+		if (!pgdat->kswapd)
+			pgdat->kswapd = task;
+	}
+
+	return 0;
+}
+
+static void kswapd_per_node_stop(int nid, int first)
+{
+	pg_data_t *pgdat = NODE_DATA(nid);
+	struct task_struct *task;
+	int hid;
+
+	for (hid = first; hid < MAX_KSWAPD_THREADS; hid++) {
+		task = pgdat->mkswapd[hid];
+		if (!task)
+			continue;
+
+		kthread_stop(task);
+		pgdat->mkswapd[hid] = NULL;
+	}
+	if (!first)
+		pgdat->kswapd = NULL;
+}
+
 /*
  * This kswapd start function will be called by init and node-hot-add.
  * On node-hot-add, kswapd will moved to proper cpus if cpus are hot-added.
  */
 void kswapd_run(int nid)
 {
-	pg_data_t *pgdat = NODE_DATA(nid);
-	bool skip = false;
-
-	if (pgdat->kswapd)
+	if (NODE_DATA(nid)->kswapd)
 		return;
 
-	trace_android_vh_kswapd_per_node(nid, &skip, true);
-	if (skip)
-		return;
-	pgdat->kswapd = kthread_run(kswapd, pgdat, "kswapd%d", nid);
-	if (IS_ERR(pgdat->kswapd)) {
-		/* failure at boot is fatal */
-		BUG_ON(system_state < SYSTEM_RUNNING);
-		pr_err("Failed to start kswapd on node %d\n", nid);
-		pgdat->kswapd = NULL;
-	}
+	kswapd_per_node_run(nid, kswapd_threads);
 }
 
 /*
@@ -7410,17 +7463,68 @@ void kswapd_run(int nid)
  */
 void kswapd_stop(int nid)
 {
-	struct task_struct *kswapd = NODE_DATA(nid)->kswapd;
-	bool skip = false;
-
-	trace_android_vh_kswapd_per_node(nid, &skip, false);
-	if (skip)
-		return;
-	if (kswapd) {
-		kthread_stop(kswapd);
-		NODE_DATA(nid)->kswapd = NULL;
-	}
+	kswapd_per_node_stop(nid, 0);
 }
+
+#ifdef CONFIG_SYSFS
+static DEFINE_MUTEX(kswapd_threads_mutex);
+
+static ssize_t kswapd_threads_show(struct kobject *kobj,
+				   struct kobj_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", READ_ONCE(kswapd_threads));
+}
+
+static ssize_t kswapd_threads_store(struct kobject *kobj,
+				    struct kobj_attribute *attr,
+				    const char *buf, size_t count)
+{
+	int threads, nid, old_threads, ret = 0;
+
+	if (kstrtoint(buf, 10, &threads) || threads < 1 ||
+	    threads > MAX_KSWAPD_THREADS)
+		return -EINVAL;
+
+	get_online_mems();
+	mutex_lock(&kswapd_threads_mutex);
+	old_threads = kswapd_threads;
+
+	if (threads > old_threads) {
+		for_each_node_state(nid, N_MEMORY) {
+			ret = kswapd_per_node_run(nid, threads);
+			if (ret)
+				goto rollback;
+		}
+	} else if (threads < old_threads) {
+		for_each_node_state(nid, N_MEMORY)
+			kswapd_per_node_stop(nid, threads);
+	}
+
+	WRITE_ONCE(kswapd_threads, threads);
+	goto unlock;
+
+rollback:
+	for_each_node_state(nid, N_MEMORY)
+		kswapd_per_node_stop(nid, old_threads);
+unlock:
+	mutex_unlock(&kswapd_threads_mutex);
+	put_online_mems();
+
+	return ret ? ret : count;
+}
+
+static struct kobj_attribute kswapd_threads_attr = __ATTR_RW(kswapd_threads);
+
+static struct attribute *vmscan_attrs[] = {
+	&kswapd_threads_attr.attr,
+	NULL,
+};
+
+static const struct attribute_group vmscan_attr_group = {
+	.name = "vmscan",
+	.attrs = vmscan_attrs,
+};
+#endif
 
 static int __init kswapd_init(void)
 {
@@ -7428,7 +7532,12 @@ static int __init kswapd_init(void)
 
 	swap_setup();
 	for_each_node_state(nid, N_MEMORY)
- 		kswapd_run(nid);
+		kswapd_run(nid);
+
+#ifdef CONFIG_SYSFS
+	if (sysfs_create_group(mm_kobj, &vmscan_attr_group))
+		pr_err("vmscan: failed to register kswapd sysfs controls\n");
+#endif
 	return 0;
 }
 
