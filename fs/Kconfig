@@ -151,7 +151,8 @@ menu "DOS/FAT/EXFAT/NT Filesystems"
 
 source "fs/fat/Kconfig"
 source "fs/exfat/Kconfig"
-source "fs/ntfs/Kconfig"
+#source "fs/ntfs/Kconfig"
+source "fs/ntfsplus/Kconfig"
 source "fs/ntfs3/Kconfig"
 
 endmenu
