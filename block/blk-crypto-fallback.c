@@ -529,12 +529,15 @@ bool blk_crypto_fallback_bio_prep(struct bio **bio_ptr)
 	return true;
 }
 
+static bool blk_crypto_fallback_inited;
+
 int blk_crypto_fallback_evict_key(const struct blk_crypto_key *key)
 {
+	if (!blk_crypto_fallback_inited)
+		return 0;
+
 	return blk_ksm_evict_key(&blk_crypto_ksm, key);
 }
-
-static bool blk_crypto_fallback_inited;
 static int blk_crypto_fallback_init(void)
 {
 	int i;
