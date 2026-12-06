@@ -68,6 +68,7 @@
 #include <linux/kmsg_dump.h>
 /* Move somewhere else to avoid recompiling? */
 #include <generated/utsrelease.h>
+#include <linux/floppykernel.h>
 
 #include <linux/uaccess.h>
 #include <asm/io.h>
@@ -1318,6 +1319,19 @@ extern struct static_key_false susfs_is_uname_spoof_buffer_set;
 extern void susfs_spoof_uname(struct new_utsname* tmp);
 #endif
 
+const char *get_bpf_spoof_version(void)
+{
+#if defined(CONFIG_FAKE_UNAME_6_1)
+	return "6.1.200";
+#elif defined(CONFIG_FAKE_UNAME_6_6)
+	return "6.6.200";
+#elif defined(CONFIG_FAKE_UNAME_6_12)
+	return "6.12.200";
+#else
+	return UTS_RELEASE;
+#endif
+}
+
 SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 {
 	struct new_utsname tmp;
@@ -1327,6 +1341,34 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 #ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
 	if (static_branch_likely(&susfs_is_uname_spoof_buffer_set))
 		susfs_spoof_uname(&tmp);
+#endif
+#ifndef CONFIG_FAKE_UNAME_NONE
+	{
+		int bpf_spoof = is_bpf_spoof_enabled();
+
+		if (bpf_spoof && current_uid().val == 0) {
+			bool match = false;
+
+			if (bpf_spoof == 1) {
+				if (!strncmp(current->comm, "netbpfload", 10))
+					match = true;
+			} else {
+				if (!strncmp(current->comm, "bpfloader", 9) ||
+				    !strncmp(current->comm, "netbpfload", 10) ||
+				    !strncmp(current->comm, "netd", 4) ||
+				    !strncmp(current->comm, "uprobestats", 11))
+					match = true;
+			}
+
+			if (match) {
+				strscpy(tmp.release, get_bpf_spoof_version(),
+					sizeof(tmp.release));
+				pr_debug("fake uname: %s/%d release=%s\n",
+					 current->comm, current->pid,
+					 tmp.release);
+			}
+		}
+	}
 #endif
 	up_read(&uts_sem);
 	if (copy_to_user(name, &tmp, sizeof(tmp)))

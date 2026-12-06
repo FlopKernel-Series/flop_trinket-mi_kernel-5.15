@@ -220,6 +220,25 @@ int get_selinux_mode(void)
 	return selinux_mode;
 }
 
+static int uname_bpf_spoof;
+
+static int __init set_uname_bpf_spoof(char *val)
+{
+	int tmp = uname_bpf_spoof;
+
+	if (get_option(&val, &tmp))
+		uname_bpf_spoof = tmp;
+
+	return 0;
+}
+__setup("uname_bpf_spoof=", set_uname_bpf_spoof);
+
+int is_bpf_spoof_enabled(void)
+{
+	return uname_bpf_spoof;
+}
+EXPORT_SYMBOL(is_bpf_spoof_enabled);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1002,6 +1021,15 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 		pr_info("Workaround: SelinuxMode Default\n");
 		break;
 	}
+
+	if (uname_bpf_spoof == 1)
+		pr_info("Workaround: BpfSpoof Partial (from %s to %s)\n",
+			init_utsname()->release, get_bpf_spoof_version());
+	else if (uname_bpf_spoof >= 2)
+		pr_info("Workaround: BpfSpoof Full (from %s to %s)\n",
+			init_utsname()->release, get_bpf_spoof_version());
+	else
+		pr_info("Workaround: BpfSpoof Disabled\n");
 
 	/*
 	 * These use large bootmem allocations and must precede

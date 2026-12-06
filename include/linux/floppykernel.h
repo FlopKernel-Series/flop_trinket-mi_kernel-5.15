@@ -11,5 +11,7 @@ enum fk_selinux_mode {
 };
 
 int get_selinux_mode(void);
+int is_bpf_spoof_enabled(void);
+const char *get_bpf_spoof_version(void);
 
 #endif /* _FLOPPYKERNEL_H */
