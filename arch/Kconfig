@@ -761,6 +761,17 @@ config CFI_PERMISSIVE
 
 	  If unsure, say N.
 
+config CFI_STUBS
+	bool "Provide stub symbols for legacy Clang CFI and GKI LKMs"
+	depends on MODULES && !CFI_CLANG
+	default y
+	help
+	  Provides stub symbols for legacy Clang CFI runtime functions and
+	  common GKI module dependencies so prebuilt GKI LKMs can load when
+	  those options are disabled.
+
+	  If unsure, say Y.
+
 config HAVE_ARCH_WITHIN_STACK_FRAMES
 	bool
 	help
