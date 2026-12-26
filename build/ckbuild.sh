@@ -64,7 +64,7 @@ if [[ ! -d drivers ]]; then
     exit 1
 fi
 
-KERNEL_URL="${KERNEL_URL:-https://github.com/Flopster101/android_kernel_xiaomi_sm6125-5.15}"
+KERNEL_URL="${KERNEL_URL:-https://github.com/FlopKernel-Series/flop_trinket-mi_kernel-5.15}"
 AK3_URL="${AK3_URL:-https://github.com/Flopster101/AnyKernel3}"
 AK3_DIR="${AK3_DIR:-$WP/AnyKernel3}"
 SECONDS=0
