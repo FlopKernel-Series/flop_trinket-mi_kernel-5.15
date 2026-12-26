@@ -393,6 +393,8 @@ struct module {
 
 #ifdef CONFIG_CFI_CLANG
 	cfi_check_fn cfi_check;
+#elif defined(CONFIG_CFI_STUBS)
+	void *__gki_cfi_check_pad;
 #endif
 
 	/* Kernel parameters. */
@@ -479,6 +481,9 @@ struct module {
 #ifdef CONFIG_DEBUG_INFO_BTF_MODULES
 	unsigned int btf_data_size;
 	void *btf_data;
+#elif defined(CONFIG_CFI_STUBS)
+	unsigned int __gki_btf_data_size_pad;
+	void *__gki_btf_data_pad;
 #endif
 #ifdef CONFIG_JUMP_LABEL
 	struct jump_entry *jump_entries;
