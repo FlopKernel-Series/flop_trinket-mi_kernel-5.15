@@ -3296,6 +3296,11 @@ static int setup_load_info(struct load_info *info, int flags)
 			info->name ?: "(missing .modinfo section or name field)");
 		return -ENOEXEC;
 	}
+	if (info->sechdrs[info->index.mod].sh_size != sizeof(struct module))
+		pr_warn("%s: .gnu.linkonce.this_module has %llu bytes, kernel expects %zu\n",
+			info->name ?: "(unnamed)",
+			(unsigned long long)info->sechdrs[info->index.mod].sh_size,
+			sizeof(struct module));
 	/* This is temporary: point mod into copy of data. */
 	info->mod = (void *)info->hdr + info->sechdrs[info->index.mod].sh_offset;
 
@@ -3735,6 +3740,23 @@ static int post_relocation(struct module *mod, const struct load_info *info)
 
 	/* Arch-specific module finalizing. */
 	return module_finalize(info->hdr, info->sechdrs, mod);
+}
+
+static int module_check_layout(struct module *mod)
+{
+#ifdef CONFIG_MODULE_UNLOAD
+	/* A module still loading cannot have dependents yet. */
+	if (mod->target_list.next == &mod->target_list &&
+	    mod->target_list.prev == &mod->target_list)
+		return 0;
+
+	pr_err("%s: incompatible struct module layout, refusing to load\n",
+	       mod->name);
+	INIT_LIST_HEAD(&mod->target_list);
+	return -ENOEXEC;
+#else
+	return 0;
+#endif
 }
 
 /* Is this module of this name done loading?  No locks held. */
@@ -4189,6 +4211,10 @@ static int load_module(struct load_info *info, const char __user *uargs,
 
 	err = post_relocation(mod, info);
 	if (err < 0)
+		goto free_modinfo;
+
+	err = module_check_layout(mod);
+	if (err)
 		goto free_modinfo;
 
 	flush_module_icache(mod);
