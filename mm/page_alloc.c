@@ -43,6 +43,7 @@
 #include <linux/vmstat.h>
 #include <linux/mempolicy.h>
 #include <linux/memremap.h>
+#include <linux/binfmts.h>
 #include <linux/stop_machine.h>
 #include <linux/random.h>
 #include <linux/sort.h>
@@ -9017,20 +9018,12 @@ int min_free_kbytes_sysctl_handler(struct ctl_table *table, int write,
 	return 0;
 }
 
-static bool task_is_init_vm_writer(void)
-{
-	char comm[TASK_COMM_LEN];
-
-	get_task_comm(comm, current);
-	return !strcmp(comm, "init") || !strcmp(comm, "init.qcom.post_");
-}
-
 int watermark_scale_factor_sysctl_handler(struct ctl_table *table, int write,
 		void *buffer, size_t *length, loff_t *ppos)
 {
 	int rc;
 
-	if (write && task_is_init_vm_writer())
+	if (write && task_is_booster(current))
 		return 0;
 
 	rc = proc_dointvec_minmax(table, write, buffer, length, ppos);
