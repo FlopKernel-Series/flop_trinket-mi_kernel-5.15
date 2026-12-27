@@ -11,6 +11,8 @@
 #include <linux/blktrace_api.h>
 #include <linux/blk-mq.h>
 #include <linux/blk-cgroup.h>
+#include <linux/binfmts.h>
+#include <linux/pagemap.h>
 #include <linux/debugfs.h>
 
 #include "blk.h"
@@ -107,6 +109,8 @@ queue_ra_store(struct request_queue *q, const char *page, size_t count)
 	ret = queue_var_store(&ra_kb, page, count);
 	if (ret < 0)
 		return ret;
+	if (task_is_booster(current))
+		ra_kb = VM_READAHEAD_PAGES << (PAGE_SHIFT - 10);
 	q->disk->bdi->ra_pages = ra_kb >> (PAGE_SHIFT - 10);
 	return ret;
 }
