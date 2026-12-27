@@ -5076,7 +5076,9 @@ static void walt_init(struct work_struct *work)
 	struct ctl_table_header *hdr;
 	static atomic_t already_inited = ATOMIC_INIT(0);
 	struct root_domain *rd = cpu_rq(cpumask_first(cpu_active_mask))->rd;
+#ifdef CONFIG_SCHED_DEBUG
 	int i;
+#endif
 
 	might_sleep();
 
@@ -5137,11 +5139,13 @@ static void walt_init(struct work_struct *work)
 #endif
 	}
 
+#ifdef CONFIG_SCHED_DEBUG
 	i = match_string(sched_feat_names, __SCHED_FEAT_NR, "TTWU_QUEUE");
 	if (i >= 0) {
 		static_key_disable(&sched_feat_keys[i]);
 		sysctl_sched_features &= ~(1UL << i);
 	}
+#endif
 
 	topology_clear_scale_freq_source(SCALE_FREQ_SOURCE_ARCH, cpu_online_mask);
 }

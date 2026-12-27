@@ -695,6 +695,8 @@ void update_rq_clock(struct rq *rq)
 #ifdef CONFIG_SCHED_DEBUG
 	if (sched_feat(WARN_DOUBLE_CLOCK))
 		SCHED_WARN_ON(rq->clock_update_flags & RQCF_UPDATED);
+#endif
+#if defined(CONFIG_SCHED_DEBUG) || IS_ENABLED(CONFIG_SCHED_WALT)
 	rq->clock_update_flags |= RQCF_UPDATED;
 #endif
 
