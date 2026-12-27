@@ -79,17 +79,28 @@ void mi_detect_init(void)
 	const char *model = NULL;
 
 	mi_device = MI_DEVICE_UNKNOWN;
-	root = of_find_node_by_path("/");
-	if (root) {
-		if (of_property_read_string(root, "model", &model))
-			of_property_read_string(root, "compatible", &model);
-		if (model) {
-			if (strstr(model, "IDP"))
-				mi_device = MI_DEVICE_GINKGO;
-			else if (strstr(model, "QRD"))
-				mi_device = MI_DEVICE_LAUREL;
+	if (of_machine_is_compatible("xiaomi,ginkgo") ||
+	    of_machine_is_compatible("xiaomi,willow")) {
+		mi_device = MI_DEVICE_GINKGO;
+	} else if (of_machine_is_compatible("xiaomi,laurel_sprout") ||
+		   of_machine_is_compatible("xiaomi,laurel")) {
+		mi_device = MI_DEVICE_LAUREL;
+	} else {
+		root = of_find_node_by_path("/");
+		if (root) {
+			if (of_property_read_string(root, "model", &model))
+				of_property_read_string(root, "compatible",
+							&model);
+			if (model) {
+				if (strstr(model, "IDP") ||
+				    strstr(model, "Redmi Note 8"))
+					mi_device = MI_DEVICE_GINKGO;
+				else if (strstr(model, "QRD") ||
+					 strstr(model, "Mi A3"))
+					mi_device = MI_DEVICE_LAUREL;
+			}
+			of_node_put(root);
 		}
-		of_node_put(root);
 	}
 
 #ifdef CONFIG_JUMP_LABEL
