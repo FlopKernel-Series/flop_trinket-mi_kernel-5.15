@@ -20,7 +20,7 @@
 #include <linux/cpu_cooling.h>
 #include <linux/delay.h>
 #include <linux/device.h>
-#include <linux/floppykernel.h>
+#include <linux/binfmts.h>
 #include <linux/init.h>
 #include <linux/kernel_stat.h>
 #include <linux/module.h>
@@ -743,6 +743,9 @@ static ssize_t store_##file_name					\
 	unsigned long val;						\
 	int ret;							\
 									\
+	if (task_is_booster(current) && &policy->object == &policy->max)\
+		return count;						\
+									\
 	ret = sscanf(buf, "%lu", &val);					\
 	if (ret != 1)							\
 		return -EINVAL;						\
@@ -783,14 +786,6 @@ static ssize_t show_scaling_governor(struct cpufreq_policy *policy, char *buf)
 	return -EINVAL;
 }
 
-static bool task_is_init_gov_writer(void)
-{
-	char comm[TASK_COMM_LEN];
-
-	get_task_comm(comm, current);
-	return !strcmp(comm, "init") || !strcmp(comm, "init.qcom.post_");
-}
-
 /*
  * store_scaling_governor - store policy for the specified CPU
  */
@@ -800,7 +795,7 @@ static ssize_t store_scaling_governor(struct cpufreq_policy *policy,
 	char str_governor[16];
 	int ret;
 
-	if (init_protection_enabled() && task_is_init_gov_writer())
+	if (task_is_booster(current))
 		return count;
 
 	ret = sscanf(buf, "%15s", str_governor);
