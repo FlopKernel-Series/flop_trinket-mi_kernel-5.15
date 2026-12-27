@@ -166,13 +166,13 @@ fi
 LINUX_VER=$(make kernelversion 2>/dev/null || echo "unknown")
 
 if [ "$DO_KSU" = "1" ]; then
-    FK_TYPE="KSUNext"
+    FK_TYPE="KSUNext-SUSFS"
     FK_TYPE_SHORT="KN"
 elif [ "$DO_BAKA" = "1" ]; then
-    FK_TYPE="BakaSU"
+    FK_TYPE="BakaSU-SUSFS"
     FK_TYPE_SHORT="BK"
 elif [ "$DO_FINASU" = "1" ]; then
-    FK_TYPE="FinaSU"
+    FK_TYPE="FinaSU-SUSFS"
     FK_TYPE_SHORT="FS"
 else
     FK_TYPE="Vanilla"
