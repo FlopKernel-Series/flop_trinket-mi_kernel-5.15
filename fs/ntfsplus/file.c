@@ -563,9 +563,8 @@ static ssize_t ntfs_file_read_iter(struct kiocb *iocb, struct iov_iter *to)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 		ret = iomap_dio_rw(iocb, to, &ntfs_read_iomap_ops, NULL, 0,
 				NULL, is_sync_kiocb(iocb));
-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 16, 0)
-		ret = iomap_dio_rw(iocb, to, &ntfs_read_iomap_ops, NULL, 0,
-				is_sync_kiocb(iocb));
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
+		ret = iomap_dio_rw(iocb, to, &ntfs_read_iomap_ops, NULL, 0, 0);
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 5, 0)
 		ret = iomap_dio_rw(iocb, to, &ntfs_read_iomap_ops, NULL,
 				is_sync_kiocb(iocb));
@@ -611,9 +610,9 @@ static ssize_t ntfs_dio_write_iter(struct kiocb *iocb, struct iov_iter *from)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 	ret = iomap_dio_rw(iocb, from, &ntfs_dio_iomap_ops,
 			&ntfs_write_dio_ops, 0, NULL, is_sync_kiocb(iocb));
-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 16, 0)
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
 	ret = iomap_dio_rw(iocb, from, &ntfs_dio_iomap_ops,
-			&ntfs_write_dio_ops, 0, is_sync_kiocb(iocb));
+			&ntfs_write_dio_ops, 0, 0);
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 5, 0)
 	ret = iomap_dio_rw(iocb, from, &ntfs_dio_iomap_ops,
 			&ntfs_write_dio_ops, is_sync_kiocb(iocb));
