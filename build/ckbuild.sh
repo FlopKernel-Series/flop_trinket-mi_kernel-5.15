@@ -85,6 +85,11 @@ FK_VER="${FK_VER:-v3.0b}"
 USE_CCACHE="${USE_CCACHE:-1}"
 DO_ZIP="${DO_ZIP:-1}"
 DROIDSPACES="${DROIDSPACES:-1}"
+BTF="${BTF:-1}"
+export BTF
+if [ "$BTF" = "0" ]; then
+    log_warn "BTF=0 set, skipping pahole BTF generation"
+fi
 
 DO_KSU=0
 DO_BAKA=0
