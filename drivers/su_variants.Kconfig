@@ -38,3 +38,10 @@ endif
 if KSU_FINASU
 source "drivers/finasu/kernel/Kconfig"
 endif
+
+config KSU_SUSFS
+	bool "KernelSU addon - SUSFS"
+	depends on KSU && THREAD_INFO_IN_TASK && 64BIT
+	default n
+	help
+	  Patch and enable SUSFS to the kernel with KernelSU.
