@@ -223,22 +223,22 @@ static inline struct folio *read_mapping_folio(struct address_space *mapping,
 	return (struct folio *)read_mapping_page(mapping, index, file);
 }
 
-static inline void *kmap_local_folio(struct folio *folio, size_t offset)
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 11, 0)
+static inline void *kmap_local_page(struct page *page)
 {
-	return kmap_atomic((struct page *)folio) + offset;
+	return kmap_atomic(page);
 }
 
 static inline void kunmap_local(const void *addr)
 {
 	kunmap_atomic((void *)addr);
 }
-
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 11, 0)
-static inline void *kmap_local_page(struct page *page)
-{
-	return kmap_atomic(page);
-}
 #endif
+
+static inline void *kmap_local_folio(struct folio *folio, size_t offset)
+{
+	return kmap_local_page((struct page *)folio) + offset;
+}
 
 static inline size_t folio_size(struct folio *folio)
 {
