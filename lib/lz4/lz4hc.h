@@ -96,7 +96,7 @@ LZ4LIB_API int LZ4_compress_HC_destSize(void *stateHC, const char *src,
  *  Streaming Compression
  *  Bufferless synchronous API
  **************************************/
-typedef union LZ4_streamHC_u LZ4_streamHC_t; /* incomplete type (defined later) */
+typedef struct LZ4_streamHC_s LZ4_streamHC_t; /* incomplete type (defined later) */
 
 /*! LZ4_createStreamHC() and LZ4_freeStreamHC() :
  *  These functions create and release memory for LZ4 HC streaming state.
@@ -247,11 +247,24 @@ struct LZ4HC_CCtx_internal {
 	const LZ4HC_CCtx_internal *dictCtx;
 };
 
+#define LZ4_OPT_NUM (1 << 12)
+#define LZ4HC_TRAILING_LITERALS 3
+
+typedef struct {
+	int price;
+	int off;
+	int mlen;
+	int litlen;
+} LZ4HC_optimal_t;
+
 #define LZ4_STREAMHC_MINSIZE                                                   \
 	262200 /* static size, for inter-version compatibility */
-union LZ4_streamHC_u {
-	char minStateSize[LZ4_STREAMHC_MINSIZE];
-	LZ4HC_CCtx_internal internal_donotuse;
+struct LZ4_streamHC_s {
+	union {
+		char minStateSize[LZ4_STREAMHC_MINSIZE];
+		LZ4HC_CCtx_internal internal_donotuse;
+	};
+	LZ4HC_optimal_t opt[LZ4_OPT_NUM + LZ4HC_TRAILING_LITERALS];
 }; /* previously typedef'd to LZ4_streamHC_t */
 
 /* LZ4_streamHC_t :

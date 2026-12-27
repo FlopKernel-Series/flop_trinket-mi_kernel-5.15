@@ -68,7 +68,6 @@ typedef enum { noDictCtx, usingDictCtxHc } dictCtx_directive;
 
 /*===   Constants   ===*/
 #define OPTIMAL_ML (int)((ML_MASK - 1) + MINMATCH)
-#define LZ4_OPT_NUM (1 << 12)
 
 /*===   Macros   ===*/
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -2253,12 +2252,6 @@ int LZ4_saveDictHC(LZ4_streamHC_t *LZ4_streamHCPtr, char *safeBuffer,
 /* ================================================
  *  LZ4 Optimal parser (levels [LZ4HC_CLEVEL_OPT_MIN - LZ4HC_CLEVEL_MAX])
  * ===============================================*/
-typedef struct {
-	int price;
-	int off;
-	int mlen;
-	int litlen;
-} LZ4HC_optimal_t;
 
 /* price in bytes */
 LZ4_FORCE_INLINE int LZ4HC_literalsPrice(int const litlen)
@@ -2317,15 +2310,10 @@ static int LZ4HC_compress_optimal(LZ4HC_CCtx_internal *ctx,
 				  const HCfavor_e favorDecSpeed)
 {
 	int retval = 0;
-#define TRAILING_LITERALS 3
-#if defined(LZ4HC_HEAPMODE) && LZ4HC_HEAPMODE == 1
-	LZ4HC_optimal_t *const opt = (LZ4HC_optimal_t *)ALLOC(
-		sizeof(LZ4HC_optimal_t) * (LZ4_OPT_NUM + TRAILING_LITERALS));
-#else
-	LZ4HC_optimal_t
-		opt[LZ4_OPT_NUM +
-		    TRAILING_LITERALS]; /* ~64 KB, which is a bit large for stack... */
-#endif
+	LZ4HC_optimal_t *const opt =
+		((LZ4_streamHC_t *)((BYTE *)ctx -
+				    offsetof(LZ4_streamHC_t,
+					     internal_donotuse)))->opt;
 
 	const BYTE *ip = (const BYTE *)source;
 	const BYTE *anchor = ip;
@@ -2339,10 +2327,6 @@ static int LZ4HC_compress_optimal(LZ4HC_CCtx_internal *ctx,
 	int ovoff = 0;
 
 	/* init */
-#if defined(LZ4HC_HEAPMODE) && LZ4HC_HEAPMODE == 1
-	if (opt == NULL)
-		goto _return_label;
-#endif
 	DEBUGLOG(5, "LZ4HC_compress_optimal(dst=%p, dstCapa=%u)", dst,
 		 (unsigned)dstCapacity);
 	*srcSizePtr = 0;
@@ -2420,7 +2404,7 @@ static int LZ4HC_compress_optimal(LZ4HC_CCtx_internal *ctx,
 		last_match_pos = firstMatch.len;
 		{
 			int addLit;
-			for (addLit = 1; addLit <= TRAILING_LITERALS;
+			for (addLit = 1; addLit <= LZ4HC_TRAILING_LITERALS;
 			     addLit++) {
 				opt[last_match_pos + addLit].mlen =
 					1; /* literal */
@@ -2542,7 +2526,7 @@ static int LZ4HC_compress_optimal(LZ4HC_CCtx_internal *ctx,
 
 					assert((U32)favorDecSpeed <= 1);
 					if (pos > last_match_pos +
-							    TRAILING_LITERALS ||
+							    LZ4HC_TRAILING_LITERALS ||
 					    price <=
 						    opt[pos].price -
 							    (int)favorDecSpeed) {
@@ -2565,7 +2549,7 @@ static int LZ4HC_compress_optimal(LZ4HC_CCtx_internal *ctx,
 			/* complete following positions with literals */
 			{
 				int addLit;
-				for (addLit = 1; addLit <= TRAILING_LITERALS;
+				for (addLit = 1; addLit <= LZ4HC_TRAILING_LITERALS;
 				     addLit++) {
 					opt[last_match_pos + addLit].mlen =
 						1; /* literal */
@@ -2586,7 +2570,7 @@ static int LZ4HC_compress_optimal(LZ4HC_CCtx_internal *ctx,
 			}
 		} /* for (cur = 1; cur <= last_match_pos; cur++) */
 
-		assert(last_match_pos < LZ4_OPT_NUM + TRAILING_LITERALS);
+		assert(last_match_pos < LZ4_OPT_NUM + LZ4HC_TRAILING_LITERALS);
 		best_mlen = opt[last_match_pos].mlen;
 		best_off = opt[last_match_pos].off;
 		cur = last_match_pos - best_mlen;
@@ -2731,10 +2715,6 @@ _dest_overflow:
 		goto _last_literals;
 	}
 _return_label:
-#if defined(LZ4HC_HEAPMODE) && LZ4HC_HEAPMODE == 1
-	if (opt)
-		FREEMEM(opt);
-#endif
 	return retval;
 }
 
