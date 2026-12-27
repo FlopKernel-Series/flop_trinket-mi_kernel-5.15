@@ -6,6 +6,7 @@
 
 #include <linux/kmemleak.h>
 #include <linux/slab.h>
+#include <linux/binfmts.h>
 #include <trace/hooks/sched.h>
 
 #include "walt.h"
@@ -18,6 +19,16 @@ static unsigned int ns_per_sec = NSEC_PER_SEC;
 static unsigned int one_hundred_thousand = 100000;
 static unsigned int two_hundred_million = 200000000;
 static int __maybe_unused two = 2;
+
+static int proc_douintvec_minmax_booster(struct ctl_table *table, int write,
+					 void *buffer, size_t *lenp,
+					 loff_t *ppos)
+{
+	if (write && task_is_booster(current))
+		return 0;
+
+	return proc_douintvec_minmax(table, write, buffer, lenp, ppos);
+}
 static int __maybe_unused four = 4;
 static int one_hundred = 100;
 static int one_thousand = 1000;
@@ -908,7 +919,7 @@ struct ctl_table walt_table[] = {
 		.data		= &sched_lib_mask_force,
 		.maxlen		= sizeof(unsigned int),
 		.mode		= 0644,
-		.proc_handler	= proc_douintvec_minmax,
+		.proc_handler	= proc_douintvec_minmax_booster,
 		.extra1		= SYSCTL_ZERO,
 		.extra2		= &two_hundred_fifty_five,
 	},
