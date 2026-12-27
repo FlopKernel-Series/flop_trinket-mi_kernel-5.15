@@ -17,6 +17,11 @@
 #include <linux/sched.h>
 #include <linux/capability.h>
 #include <linux/compiler.h>
+#include <linux/binfmts.h>
+#include <linux/dcache.h>
+#include <linux/file.h>
+#include <linux/floppykernel.h>
+#include <linux/sched/mm.h>
 
 #include <linux/rcupdate.h>	/* rcu_expedited and rcu_normal */
 
@@ -270,5 +275,48 @@ kset_exit:
 exit:
 	return error;
 }
+
+static bool is_init_booster_str(const char *str)
+{
+	return !strcmp(str, "init") || !strcmp(str, "init.qcom.post_") ||
+	       !strcmp(str, "NodeLooperThrea") ||
+	       !strcmp(str, "power@1.2-servi") ||
+	       !strcmp(str, "power@1.3-servi") ||
+	       !strncmp(str, "power@2.0-servi", 15) ||
+	       !strcmp(str, "are.power-servi") ||
+	       !strcmp(str, "perf@1.0-servic") ||
+	       !strcmp(str, "perf@2.0-servic") ||
+	       !strcmp(str, "perf@2.1-servic") ||
+	       !strcmp(str, "perf@2.2-servic") ||
+	       !strcmp(str, "perf2-hal-servi") ||
+	       !strcmp(str, "PERFD-SERVER");
+}
+
+bool task_is_booster(struct task_struct *tsk)
+{
+	struct name_snapshot name;
+	struct file *exe;
+	char comm[TASK_COMM_LEN];
+	bool matched;
+
+	if (!init_protection_enabled())
+		return false;
+
+	get_task_comm(comm, tsk);
+	if (is_init_booster_str(comm))
+		return true;
+
+	exe = get_task_exe_file(tsk);
+	if (!exe)
+		return false;
+
+	take_dentry_name_snapshot(&name, exe->f_path.dentry);
+	matched = is_init_booster_str(name.name.name);
+	release_dentry_name_snapshot(&name);
+	fput(exe);
+
+	return matched;
+}
+EXPORT_SYMBOL_GPL(task_is_booster);
 
 core_initcall(ksysfs_init);
