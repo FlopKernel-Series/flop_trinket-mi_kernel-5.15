@@ -1493,7 +1493,6 @@ static int32_t fts_ts_get_regulator(bool get)
 		}
 	}
 
-	/* Panel LCDB rails are owned by the display driver. */
 	ts_data->pwr_lab = regulator_get_optional(ts_data->dev, "touch_lab");
 	if (IS_ERR(ts_data->pwr_lab)) {
 		ret = PTR_ERR(ts_data->pwr_lab);
@@ -1591,8 +1590,7 @@ disable_vdd_regulator:
 		regulator_disable(ts_data->pwr_vdd);
 
 exit:
-	if (ret && old_status != en)
-		status = old_status;
+	status = ret ? old_status : en;
 	return ret;
 }
 
@@ -1947,6 +1945,10 @@ static int fts_ts_suspend(struct device *dev)
 #endif
 	}
 
+#if FTS_GESTURE_EN
+	fts_ts_enable_regulator(false);
+#endif
+
 	ts_data->suspended = true;
 	FTS_FUNC_EXIT();
 	return 0;
@@ -1963,6 +1965,10 @@ static int fts_ts_resume(struct device *dev)
 	}
 
 	fts_release_all_finger();
+
+#if FTS_GESTURE_EN
+	fts_ts_enable_regulator(true);
+#endif
 
 	if (!ts_data->ic_info.is_incell) {
 #if FTS_POWER_SOURCE_CUST_EN

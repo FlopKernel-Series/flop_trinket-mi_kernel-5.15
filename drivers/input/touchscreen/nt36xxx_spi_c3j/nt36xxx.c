@@ -194,13 +194,9 @@ int nvt_gesture_switch(struct input_dev *dev, unsigned int type, unsigned int co
         }
         if (value == WAKEUP_OFF) {
             ts->is_gesture_mode = false;
-            if(nvt_ts_enable_regulator(false) < 0)
-                NVT_ERR("Failed to disable regulator\n");
             NVT_LOG("disable gesture mode\n");
         } else if (value == WAKEUP_ON) {
             ts->is_gesture_mode = true;
-            if(nvt_ts_enable_regulator(true) < 0)
-                NVT_ERR("Failed to enable regulator\n");
             NVT_LOG("enable gesture mode\n");
         }
 	}
@@ -1638,13 +1634,13 @@ return:
 static int32_t nvt_ts_enable_regulator(bool en)
 {
 	static bool status = false;
+	bool old_status = status;
 	int32_t ret = 0;
 
 	if (status == en) {
 		NVT_LOG("Already %s touch regulator", en?"enable":"disable");
 		return 0;
 	}
-	status = en;
 	NVT_LOG("%s touch regulator", en?"enable":"disable");
 
 	if (!en) {
@@ -1675,6 +1671,7 @@ static int32_t nvt_ts_enable_regulator(bool en)
 		}
 	}
 
+	status = en;
 	return 0;
 
 disable_ibb_regulator:
@@ -1690,6 +1687,7 @@ disable_vdd_regulator:
 		regulator_disable(ts->pwr_vdd);
 
 exit:
+	status = ret ? old_status : en;
 	return ret;
 }
 #endif
@@ -2359,6 +2357,11 @@ static int32_t nvt_ts_suspend(struct device *dev)
 
 	mutex_unlock(&ts->lock);
 
+#if WAKEUP_GESTURE
+	if (!ts->is_gesture_mode)
+		nvt_ts_enable_regulator(false);
+#endif
+
 	/* release all touches */
 #if MT_PROTOCOL_B
 	for (i = 0; i < ts->max_touch_num; i++) {
@@ -2398,6 +2401,10 @@ static int32_t nvt_ts_resume(struct device *dev)
 	mutex_lock(&ts->lock);
 
 	NVT_LOG("start\n");
+
+#if WAKEUP_GESTURE
+	nvt_ts_enable_regulator(true);
+#endif
 
 	// please make sure display reset(RESX) sequence and mipi dsi cmds sent before this
 #if NVT_TOUCH_SUPPORT_HW_RST
