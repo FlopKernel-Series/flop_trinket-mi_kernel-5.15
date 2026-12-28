@@ -16,13 +16,7 @@
 
 #define BOEFFLA_WL_BLOCKER_VERSION	"1.1.0"
 
-#define LIST_WL_DEFAULT				"RMNET_DFC;DIAG_WS;netmgr_wl;NETLINK;" \
-						"hal_bluetooth_lock;IPA_WS;" \
-						"IPA_CLIENT_APPS_WAN_COAL_CONS;" \
-						"IPA_CLIENT_APPS_WAN_LOW_LAT_CONS;" \
-						"IPA_CLIENT_APPS_LAN_CONS;" \
-						"IPA_CLIENT_APPS_WAN_CONS;" \
-						"rmnet_ipa%d;rmnet_ctl;RMNET_SHS"
+#define LIST_WL_DEFAULT				"DIAG_WS"
 
 #define LENGTH_LIST_WL				1024
 #define LENGTH_LIST_WL_DEFAULT		512
