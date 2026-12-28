@@ -80,9 +80,13 @@ static int32_t fm_enable_regulator(bool en)
 	}
 
 	if (fm->pwr_vdd) {
+		ret = regulator_set_load(fm->pwr_vdd, 10000);
+		if (ret < 0)
+			pr_err("%s: Failed to set vdd load, ret=%d\n", __func__, ret);
 		ret = regulator_enable(fm->pwr_vdd);
 		if (ret < 0) {
 			pr_err("%s: Failed to enable vdd regulator",__func__);
+			regulator_set_load(fm->pwr_vdd, 0);
 			goto exit;
 		}
 	}
@@ -90,8 +94,10 @@ static int32_t fm_enable_regulator(bool en)
 	return 0;
 
 disable_vdd_regulator:
-	if (fm->pwr_vdd)
+	if (fm->pwr_vdd) {
 		regulator_disable(fm->pwr_vdd);
+		regulator_set_load(fm->pwr_vdd, 0);
+	}
 
 exit:
 	return ret;
