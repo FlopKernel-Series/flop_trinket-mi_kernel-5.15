@@ -1,12 +1,11 @@
 #include <linux/atomic.h>
 #include <linux/delay.h>
-#include <linux/gpio.h>
+#include <linux/gpio/consumer.h>
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
-#include <linux/of_gpio.h>
 #include <linux/platform_device.h>
 #include <linux/regulator/consumer.h>
 #include <linux/proc_fs.h>
@@ -26,6 +25,7 @@ struct fm_data {
 	struct device *dev;
 	struct mutex lock;
 	struct regulator *pwr_vdd;  /* ldio21 2.7V */
+	struct gpio_desc *lan_gpio;
 };
 static struct fm_data *fm;
 
@@ -106,7 +106,9 @@ void fm_lan_power_set(bool status)
 
 	mutex_lock(&fm->lock);
 
-	if(status) {
+	if (status) {
+		if (fm->lan_gpio)
+			gpiod_set_value_cansleep(fm->lan_gpio, 1);
 		if (fm_enable_regulator(true) == 0) {
 			pr_info("%s: fm lan power enabled\n", __func__);
 		} else {
@@ -118,6 +120,8 @@ void fm_lan_power_set(bool status)
 		} else {
 			pr_err("%s: failed to disable fm lan power\n", __func__);
 		}
+		if (fm->lan_gpio)
+			gpiod_set_value_cansleep(fm->lan_gpio, 0);
 	}
 
 	mutex_unlock(&fm->lock);
@@ -139,6 +143,15 @@ static int fm_power_probe(struct platform_device *pdev)
    mutex_init(&fm->lock);
    fm->dev = &pdev->dev;
    platform_set_drvdata(pdev, fm);
+
+   fm->lan_gpio = devm_gpiod_get_optional(&pdev->dev, "qcom,fm-lan",
+					  GPIOD_OUT_LOW);
+   if (IS_ERR(fm->lan_gpio)) {
+	ret = PTR_ERR(fm->lan_gpio);
+	if (ret != -EPROBE_DEFER)
+		dev_err(&pdev->dev, "Failed to get fm lan gpio, ret=%d\n", ret);
+	goto free_pdata;
+   }
 
    ret = fm_get_regulator(true);
 	if (ret < 0) {
