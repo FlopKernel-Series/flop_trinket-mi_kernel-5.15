@@ -25,6 +25,7 @@ struct ion_compat_heap_desc {
 	u32 alt_heap_id;
 	u32 type;
 	const char *ion_name;
+	const char *ion_alias;
 	const char *dma_heap_cached;
 	const char *dma_heap_uncached;
 	const char *dma_heap_fallback;
@@ -37,6 +38,7 @@ static const struct ion_compat_heap_desc ion_compat_heaps[] = {
 		.alt_heap_id = 7,
 		.type = ION_HEAP_TYPE_DMA,
 		.ion_name = "qseecom",
+		.ion_alias = "qsecom",
 		.dma_heap_cached = "qcom,qseecom",
 	},
 	{
@@ -44,6 +46,7 @@ static const struct ion_compat_heap_desc ion_compat_heaps[] = {
 		.alt_heap_id = 1,
 		.type = ION_HEAP_TYPE_DMA,
 		.ion_name = "qseecom_ta",
+		.ion_alias = "qsecom_ta",
 		.dma_heap_cached = "qcom,qseecom-ta",
 		.dma_heap_uncached = "qcom,qseecom-ta-uncached",
 	},
@@ -83,6 +86,7 @@ static const struct ion_compat_heap_desc ion_compat_heaps[] = {
 		.alt_heap_id = 9,
 		.type = ION_HEAP_TYPE_SYSTEM_SECURE,
 		.ion_name = "cp_mm",
+		.ion_alias = "secure_heap",
 		.dma_heap_cached = "qcom,secure-non-pixel",
 	},
 	{
@@ -90,6 +94,7 @@ static const struct ion_compat_heap_desc ion_compat_heaps[] = {
 		.alt_heap_id = 14,
 		.type = ION_HEAP_TYPE_SECURE_CARVEOUT,
 		.ion_name = "secure_cdsp",
+		.ion_alias = "secure_carveout",
 		.dma_heap_cached = "qcom,secure-cdsp",
 	},
 	{
@@ -97,6 +102,7 @@ static const struct ion_compat_heap_desc ion_compat_heaps[] = {
 		.alt_heap_id = 0,
 		.type = ION_HEAP_TYPE_SYSTEM,
 		.ion_name = "system",
+		.ion_alias = "ion_system_heap",
 		.dma_heap_cached = "qcom,system",
 		.dma_heap_uncached = "qcom,system-uncached",
 		.dma_heap_fallback = "system",
@@ -201,7 +207,7 @@ static int ion_compat_heap_query(struct ion_heap_query __user *arg)
 	user_heaps = (struct ion_heap_data __user *)(unsigned long)query.heaps;
 
 	if (user_heaps && query.cnt) {
-		copy_cnt = min_t(u32, query.cnt, ARRAY_SIZE(ion_compat_heaps));
+		copy_cnt = min_t(u32, query.cnt, ARRAY_SIZE(ion_compat_heaps) * 2);
 		kheaps = kcalloc(copy_cnt, sizeof(*kheaps), GFP_KERNEL);
 		if (!kheaps)
 			return -ENOMEM;
@@ -222,6 +228,16 @@ static int ion_compat_heap_query(struct ion_heap_query __user *arg)
 			kheaps[avail].heap_id = desc->heap_id;
 		}
 		avail++;
+
+		if (desc->ion_alias) {
+			if (kheaps && avail < copy_cnt) {
+				strscpy(kheaps[avail].name, desc->ion_alias,
+					sizeof(kheaps[avail].name));
+				kheaps[avail].type = desc->type;
+				kheaps[avail].heap_id = desc->heap_id;
+			}
+			avail++;
+		}
 	}
 
 	if (kheaps) {
