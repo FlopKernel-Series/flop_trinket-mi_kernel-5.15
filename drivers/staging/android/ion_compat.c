@@ -114,6 +114,20 @@ static struct dma_heap *ion_compat_find_heap(
 {
 	struct dma_heap *heap;
 
+	if (desc->type == ION_HEAP_TYPE_SYSTEM_SECURE ||
+	    desc->type == ION_HEAP_TYPE_HYP_CMA) {
+		if (flags & ION_FLAG_CP_PIXEL) {
+			heap = dma_heap_find("qcom,secure-pixel");
+			if (heap)
+				return heap;
+		}
+		if (flags & ION_FLAG_CP_NON_PIXEL) {
+			heap = dma_heap_find("qcom,secure-non-pixel");
+			if (heap)
+				return heap;
+		}
+	}
+
 	if (!(flags & ION_FLAG_CACHED) && desc->dma_heap_uncached)
 		return dma_heap_find(desc->dma_heap_uncached);
 
