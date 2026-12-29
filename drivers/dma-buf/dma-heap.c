@@ -18,6 +18,7 @@
 #include <linux/uaccess.h>
 #include <linux/syscalls.h>
 #include <linux/dma-heap.h>
+#include <linux/floppykernel.h>
 #include <uapi/linux/dma-heap.h>
 
 #include <trace/hooks/dmabuf.h>
@@ -252,14 +253,19 @@ EXPORT_SYMBOL_GPL(dma_heap_get_drvdata);
 static void dma_heap_release(struct kref *ref)
 {
 	struct dma_heap *heap = container_of(ref, struct dma_heap, refcount);
-	int minor = MINOR(heap->heap_devt);
 
 	/* Note, we already holding the heap_list_lock here */
 	list_del(&heap->list);
 
-	device_destroy(dma_heap_class, heap->heap_devt);
-	cdev_del(&heap->heap_cdev);
-	xa_erase(&dma_heap_minors, minor);
+	if (heap->heap_devt) {
+		int minor = MINOR(heap->heap_devt);
+
+		device_destroy(dma_heap_class, heap->heap_devt);
+		cdev_del(&heap->heap_cdev);
+		xa_erase(&dma_heap_minors, minor);
+	} else {
+		device_unregister(heap->heap_dev);
+	}
 
 	kfree(heap);
 }
@@ -327,26 +333,29 @@ struct dma_heap *dma_heap_add(const struct dma_heap_export_info *exp_info)
 	heap->ops = exp_info->ops;
 	heap->priv = exp_info->priv;
 
-	/* Find unused minor number */
-	ret = xa_alloc(&dma_heap_minors, &minor, heap,
-		       XA_LIMIT(0, NUM_HEAP_MINORS - 1), GFP_KERNEL);
-	if (ret < 0) {
-		pr_err("dma_heap: Unable to get minor number for heap\n");
-		err_ret = ERR_PTR(ret);
-		goto err0;
+	if (is_dma_buf_env()) {
+		/* Find unused minor number */
+		ret = xa_alloc(&dma_heap_minors, &minor, heap,
+			       XA_LIMIT(0, NUM_HEAP_MINORS - 1), GFP_KERNEL);
+		if (ret < 0) {
+			pr_err("dma_heap: Unable to get minor number for heap\n");
+			err_ret = ERR_PTR(ret);
+			goto err0;
+		}
+
+		/* Create device */
+		heap->heap_devt = MKDEV(MAJOR(dma_heap_devt), minor);
+
+		cdev_init(&heap->heap_cdev, &dma_heap_fops);
+		ret = cdev_add(&heap->heap_cdev, heap->heap_devt, 1);
+		if (ret < 0) {
+			pr_err("dma_heap: Unable to add char device\n");
+			err_ret = ERR_PTR(ret);
+			goto err1;
+		}
 	}
 
-	/* Create device */
-	heap->heap_devt = MKDEV(MAJOR(dma_heap_devt), minor);
-
-	cdev_init(&heap->heap_cdev, &dma_heap_fops);
-	ret = cdev_add(&heap->heap_cdev, heap->heap_devt, 1);
-	if (ret < 0) {
-		pr_err("dma_heap: Unable to add char device\n");
-		err_ret = ERR_PTR(ret);
-		goto err1;
-	}
-
+	/* Keep struct device registered with devt 0 so internal DMA callers keep working. */
 	heap->heap_dev = device_create(dma_heap_class,
 				       NULL,
 				       heap->heap_devt,
@@ -355,7 +364,9 @@ struct dma_heap *dma_heap_add(const struct dma_heap_export_info *exp_info)
 	if (IS_ERR(heap->heap_dev)) {
 		pr_err("dma_heap: Unable to create device\n");
 		err_ret = ERR_CAST(heap->heap_dev);
-		goto err2;
+		if (heap->heap_devt)
+			goto err2;
+		goto err0;
 	}
 
 	/* Make sure it doesn't disappear on us */
@@ -381,7 +392,12 @@ struct dma_heap *dma_heap_add(const struct dma_heap_export_info *exp_info)
 	return heap;
 
 err3:
-	device_destroy(dma_heap_class, heap->heap_devt);
+	if (heap->heap_devt) {
+		device_destroy(dma_heap_class, heap->heap_devt);
+		goto err2;
+	}
+	device_unregister(heap->heap_dev);
+	goto err0;
 err2:
 	cdev_del(&heap->heap_cdev);
 err1:
@@ -465,6 +481,9 @@ static int dma_heap_init(void)
 		goto err_class;
 	}
 	dma_heap_class->devnode = dma_heap_devnode;
+
+	if (!is_dma_buf_env())
+		pr_info("dma_heap: hiding /dev/dma_heap nodes (dma_buf_env=0)\n");
 
 	return 0;
 

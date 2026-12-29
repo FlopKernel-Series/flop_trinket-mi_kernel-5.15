@@ -374,6 +374,25 @@ bool is_modem_dead(void)
 }
 EXPORT_SYMBOL_GPL(is_modem_dead);
 
+static bool dma_buf_env;
+
+static int __init set_dma_buf_env(char *val)
+{
+	int tmp = dma_buf_env;
+
+	if (get_option(&val, &tmp))
+		dma_buf_env = !!tmp;
+
+	return 0;
+}
+__setup("dma_buf_env=", set_dma_buf_env);
+
+bool is_dma_buf_env(void)
+{
+	return dma_buf_env;
+}
+EXPORT_SYMBOL_GPL(is_dma_buf_env);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
