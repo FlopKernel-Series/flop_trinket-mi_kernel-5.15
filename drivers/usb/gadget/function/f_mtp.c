@@ -389,6 +389,7 @@ struct mtp_instance {
 	struct mtp_dev *dev;
 	char mtp_ext_compat_id[16];
 	struct usb_os_desc mtp_os_desc;
+	bool is_mtp;
 };
 
 /* temporary variable used between mtp_open() and mtp_gadget_bind() */
@@ -878,8 +879,8 @@ static void send_file_work(struct work_struct *data)
 					__cpu_to_le32(dev->xfer_transaction_id);
 		}
 		start_time = ktime_get();
-		ret = vfs_read(filp, req->buf + hdr_size, xfer - hdr_size,
-								&offset);
+		ret = kernel_read(filp, req->buf + hdr_size, xfer - hdr_size,
+				  &offset);
 		if (ret < 0) {
 			r = ret;
 			break;
@@ -967,9 +968,9 @@ static void receive_file_work(struct work_struct *data)
 		if (write_req) {
 			mtp_log("rx %pK %d\n", write_req, write_req->actual);
 			start_time = ktime_get();
-			ret = vfs_write(filp, write_req->buf, write_req->actual,
-				&offset);
-			mtp_log("vfs_write %d\n", ret);
+			ret = kernel_write(filp, write_req->buf,
+					   write_req->actual, &offset);
+			mtp_log("kernel_write %d\n", ret);
 			if (ret != write_req->actual) {
 				r = -EIO;
 				if (dev->state != STATE_OFFLINE)
@@ -1122,8 +1123,7 @@ static long mtp_send_receive_ioctl(struct file *fp, unsigned int code,
 	}
 
 	/* We do the file transfer on a work queue so it will run
-	 * in kernel context, which is necessary for vfs_read and
-	 * vfs_write to use our buffers in the kernel address space.
+	 * in kernel context, using kernel_read and kernel_write.
 	 */
 	queue_work(dev->wq, work);
 	/* wait for operation to complete */
@@ -1242,6 +1242,7 @@ static long compat_mtp_ioctl(struct file *fp, unsigned int code,
 		if (copy_from_user(&cevent, (void __user *)value,
 			sizeof(cevent))) {
 			ret = -EFAULT;
+			mtp_unlock(&dev->ioctl_excl);
 			goto fail;
 		}
 		event.length = cevent.length;
@@ -1430,14 +1431,19 @@ mtp_function_bind(struct usb_configuration *c, struct usb_function *f)
 		if (!f->os_desc_table)
 			return -ENOMEM;
 		f->os_desc_n = 1;
+		f->os_desc_table[0].if_id = id;
 		f->os_desc_table[0].os_desc = &fi_mtp->mtp_os_desc;
 	}
 
 	/* allocate endpoints */
 	ret = mtp_create_bulk_endpoints(dev, &mtp_fullspeed_in_desc,
 			&mtp_fullspeed_out_desc, &mtp_intr_desc);
-	if (ret)
+	if (ret) {
+		kfree(f->os_desc_table);
+		f->os_desc_table = NULL;
+		f->os_desc_n = 0;
 		return ret;
+	}
 
 	/* support high speed hardware */
 	if (gadget_is_dualspeed(c->cdev->gadget)) {
@@ -1625,7 +1631,7 @@ static ssize_t debug_mtp_reset_stats(struct file *file, const char __user *buf,
 		goto done;
 	}
 
-	if (kstrtoint(buf, 0, &clear_stats) || clear_stats != 0) {
+	if (kstrtoint_from_user(buf, count, 0, &clear_stats) || clear_stats != 0) {
 		pr_err("Wrong value. To clear stats, enter value as 0.\n");
 		goto done;
 	}
@@ -1687,6 +1693,7 @@ static int __mtp_setup(struct mtp_instance *fi_mtp)
 		return -ENOMEM;
 
 	spin_lock_init(&dev->lock);
+	mutex_init(&dev->read_mutex);
 	init_waitqueue_head(&dev->read_wq);
 	init_waitqueue_head(&dev->write_wq);
 	atomic_set(&dev->open_excl, 0);
@@ -1794,13 +1801,15 @@ static void mtp_free_inst(struct usb_function_instance *fi)
 
 	fi_mtp = to_fi_mtp(fi);
 	kfree(fi_mtp->name);
-	mtp_cleanup();
+	if (fi_mtp->is_mtp)
+		mtp_cleanup();
 	kfree(fi_mtp);
 }
 
 struct usb_function_instance *alloc_inst_mtp_ptp(bool mtp_config)
 {
 	struct mtp_instance *fi_mtp;
+	struct config_group *interf_group;
 	int ret = 0;
 	struct usb_os_desc *descs[1];
 	char *names[1];
@@ -1810,6 +1819,7 @@ struct usb_function_instance *alloc_inst_mtp_ptp(bool mtp_config)
 		return ERR_PTR(-ENOMEM);
 	fi_mtp->func_inst.set_inst_name = mtp_set_inst_name;
 	fi_mtp->func_inst.free_func_inst = mtp_free_inst;
+	fi_mtp->is_mtp = mtp_config;
 
 	fi_mtp->mtp_os_desc.ext_compat_id = fi_mtp->mtp_ext_compat_id;
 	INIT_LIST_HEAD(&fi_mtp->mtp_os_desc.ext_prop);
@@ -1828,10 +1838,15 @@ struct usb_function_instance *alloc_inst_mtp_ptp(bool mtp_config)
 
 	config_group_init_type_name(&fi_mtp->func_inst.group,
 					"", &mtp_func_type);
-	usb_os_desc_prepare_interf_dir(&fi_mtp->func_inst.group, 1,
-					descs, names, THIS_MODULE);
-
-	mutex_init(&fi_mtp->dev->read_mutex);
+	interf_group = usb_os_desc_prepare_interf_dir(&fi_mtp->func_inst.group,
+						      1, descs, names,
+						      THIS_MODULE);
+	if (IS_ERR(interf_group)) {
+		if (fi_mtp->is_mtp)
+			mtp_cleanup();
+		kfree(fi_mtp);
+		return ERR_CAST(interf_group);
+	}
 
 	return  &fi_mtp->func_inst;
 }
@@ -1907,7 +1922,7 @@ static struct usb_function *mtp_alloc(struct usb_function_instance *fi)
 
 DECLARE_USB_FUNCTION(mtp, mtp_alloc_inst, mtp_alloc);
 
-static int mtp_init(void)
+static int __init mtp_init(void)
 {
 	_mtp_ipc_log = ipc_log_context_create(NUM_PAGES, "usb_mtp", 0);
 	if (IS_ERR_OR_NULL(_mtp_ipc_log))
