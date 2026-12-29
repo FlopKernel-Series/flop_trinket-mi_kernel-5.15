@@ -386,8 +386,10 @@ EXPORT_SYMBOL(may_setattr);
  * permissions. On non-idmapped mounts or if permission checking is to be
  * performed on the raw inode simply passs init_user_ns.
  */
-int notify_change(struct user_namespace *mnt_userns, struct dentry *dentry,
-		  struct iattr *attr, struct inode **delegated_inode)
+static int __notify_change(struct vfsmount *mnt,
+			   struct user_namespace *mnt_userns,
+			   struct dentry *dentry, struct iattr *attr,
+			   struct inode **delegated_inode)
 {
 	struct inode *inode = dentry->d_inode;
 	umode_t mode = inode->i_mode;
@@ -501,7 +503,9 @@ int notify_change(struct user_namespace *mnt_userns, struct dentry *dentry,
 	if (error)
 		return error;
 
-	if (inode->i_op->setattr)
+	if (mnt && !IS_ERR(mnt) && inode->i_op->setattr2)
+		error = inode->i_op->setattr2(mnt, dentry, attr);
+	else if (inode->i_op->setattr)
 		error = inode->i_op->setattr(mnt_userns, dentry, attr);
 	else
 		error = simple_setattr(mnt_userns, dentry, attr);
@@ -514,4 +518,20 @@ int notify_change(struct user_namespace *mnt_userns, struct dentry *dentry,
 
 	return error;
 }
+
+int notify_change(struct user_namespace *mnt_userns, struct dentry *dentry,
+		  struct iattr *attr, struct inode **delegated_inode)
+{
+	return __notify_change(NULL, mnt_userns, dentry, attr, delegated_inode);
+}
 EXPORT_SYMBOL_NS(notify_change, ANDROID_GKI_VFS_EXPORT_ONLY);
+
+int notify_change2(struct vfsmount *mnt, struct dentry *dentry,
+		   struct iattr *attr, struct inode **delegated_inode)
+{
+	struct user_namespace *mnt_userns;
+
+	mnt_userns = (mnt && !IS_ERR(mnt)) ? mnt_user_ns(mnt) : &init_user_ns;
+	return __notify_change(mnt, mnt_userns, dentry, attr, delegated_inode);
+}
+EXPORT_SYMBOL_NS(notify_change2, ANDROID_GKI_VFS_EXPORT_ONLY);

@@ -40,8 +40,9 @@
 #include "internal.h"
 #include <trace/hooks/syscall_check.h>
 
-int do_truncate(struct user_namespace *mnt_userns, struct dentry *dentry,
-		loff_t length, unsigned int time_attrs, struct file *filp)
+static int __do_truncate(struct vfsmount *mnt, struct user_namespace *mnt_userns,
+			 struct dentry *dentry, loff_t length,
+			 unsigned int time_attrs, struct file *filp)
 {
 	int ret;
 	struct iattr newattrs;
@@ -66,9 +67,24 @@ int do_truncate(struct user_namespace *mnt_userns, struct dentry *dentry,
 
 	inode_lock(dentry->d_inode);
 	/* Note any delegations or leases have already been broken: */
-	ret = notify_change(mnt_userns, dentry, &newattrs, NULL);
+	if (mnt)
+		ret = notify_change2(mnt, dentry, &newattrs, NULL);
+	else
+		ret = notify_change(mnt_userns, dentry, &newattrs, NULL);
 	inode_unlock(dentry->d_inode);
 	return ret;
+}
+
+int do_truncate(struct user_namespace *mnt_userns, struct dentry *dentry,
+		loff_t length, unsigned int time_attrs, struct file *filp)
+{
+	return __do_truncate(NULL, mnt_userns, dentry, length, time_attrs, filp);
+}
+
+int do_truncate2(struct vfsmount *mnt, struct dentry *dentry,
+		 loff_t length, unsigned int time_attrs, struct file *filp)
+{
+	return __do_truncate(mnt, mnt_user_ns(mnt), dentry, length, time_attrs, filp);
 }
 
 long vfs_truncate(const struct path *path, loff_t length)
@@ -90,7 +106,7 @@ long vfs_truncate(const struct path *path, loff_t length)
 		goto out;
 
 	mnt_userns = mnt_user_ns(path->mnt);
-	error = inode_permission(mnt_userns, inode, MAY_WRITE);
+	error = inode_permission2(path->mnt, inode, MAY_WRITE);
 	if (error)
 		goto mnt_drop_write_and_out;
 
@@ -112,7 +128,7 @@ long vfs_truncate(const struct path *path, loff_t length)
 
 	error = security_path_truncate(path);
 	if (!error)
-		error = do_truncate(mnt_userns, path->dentry, length, 0, NULL);
+		error = do_truncate2(path->mnt, path->dentry, length, 0, NULL);
 
 put_write_and_out:
 	put_write_access(inode);
@@ -194,8 +210,8 @@ long do_sys_ftruncate(unsigned int fd, loff_t length, int small)
 	sb_start_write(inode->i_sb);
 	error = security_path_truncate(&f.file->f_path);
 	if (!error)
-		error = do_truncate(file_mnt_user_ns(f.file), dentry, length,
-				    ATTR_MTIME | ATTR_CTIME, f.file);
+		error = do_truncate2(f.file->f_path.mnt, dentry, length,
+				     ATTR_MTIME | ATTR_CTIME, f.file);
 	sb_end_write(inode->i_sb);
 out_putf:
 	fdput(f);
@@ -464,7 +480,7 @@ orig_flow:
 			goto out_path_release;
 	}
 
-	res = inode_permission(mnt_user_ns(path.mnt), inode, mode | MAY_ACCESS);
+	res = inode_permission2(path.mnt, inode, mode | MAY_ACCESS);
 	/* SuS v2 requires we report a read only fs too */
 	if (res || !(mode & S_IWOTH) || special_file(inode->i_mode))
 		goto out_path_release;
@@ -608,8 +624,8 @@ retry_deleg:
 		goto out_unlock;
 	newattrs.ia_mode = (mode & S_IALLUGO) | (inode->i_mode & ~S_IALLUGO);
 	newattrs.ia_valid = ATTR_MODE | ATTR_CTIME;
-	error = notify_change(mnt_user_ns(path->mnt), path->dentry,
-			      &newattrs, &delegated_inode);
+	error = notify_change2(path->mnt, path->dentry,
+			       &newattrs, &delegated_inode);
 out_unlock:
 	inode_unlock(inode);
 	if (delegated_inode) {
@@ -706,8 +722,8 @@ retry_deleg:
 				     setattr_should_drop_sgid(mnt_userns, inode);
 	error = security_path_chown(path, uid, gid);
 	if (!error)
-		error = notify_change(mnt_userns, path->dentry, &newattrs,
-				      &delegated_inode);
+		error = notify_change2(path->mnt, path->dentry, &newattrs,
+				       &delegated_inode);
 	inode_unlock(inode);
 	if (delegated_inode) {
 		error = break_deleg_wait(&delegated_inode);

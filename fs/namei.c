@@ -462,10 +462,13 @@ EXPORT_SYMBOL(generic_permission);
  * flag in inode->i_opflags, that says "this has not special
  * permission function, use the fast case".
  */
-static inline int do_inode_permission(struct user_namespace *mnt_userns,
+static inline int do_inode_permission(struct vfsmount *mnt,
+				      struct user_namespace *mnt_userns,
 				      struct inode *inode, int mask)
 {
 	if (unlikely(!(inode->i_opflags & IOP_FASTPERM))) {
+		if (likely(mnt && !IS_ERR(mnt) && inode->i_op->permission2))
+			return inode->i_op->permission2(mnt, inode, mask);
 		if (likely(inode->i_op->permission))
 			return inode->i_op->permission(mnt_userns, inode, mask);
 
@@ -509,8 +512,9 @@ static int sb_permission(struct super_block *sb, struct inode *inode, int mask)
  *
  * When checking for MAY_APPEND, MAY_WRITE must also be set in @mask.
  */
-int inode_permission(struct user_namespace *mnt_userns,
-		     struct inode *inode, int mask)
+static int __inode_permission2(struct vfsmount *mnt,
+			       struct user_namespace *mnt_userns,
+			       struct inode *inode, int mask)
 {
 	int retval;
 
@@ -534,7 +538,7 @@ int inode_permission(struct user_namespace *mnt_userns,
 			return -EACCES;
 	}
 
-	retval = do_inode_permission(mnt_userns, inode, mask);
+	retval = do_inode_permission(mnt, mnt_userns, inode, mask);
 	if (retval)
 		return retval;
 
@@ -543,6 +547,21 @@ int inode_permission(struct user_namespace *mnt_userns,
 		return retval;
 
 	return security_inode_permission(inode, mask);
+}
+
+int inode_permission2(struct vfsmount *mnt, struct inode *inode, int mask)
+{
+	struct user_namespace *mnt_userns;
+
+	mnt_userns = (mnt && !IS_ERR(mnt)) ? mnt_user_ns(mnt) : &init_user_ns;
+	return __inode_permission2(mnt, mnt_userns, inode, mask);
+}
+EXPORT_SYMBOL(inode_permission2);
+
+int inode_permission(struct user_namespace *mnt_userns,
+		     struct inode *inode, int mask)
+{
+	return __inode_permission2(NULL, mnt_userns, inode, mask);
 }
 EXPORT_SYMBOL(inode_permission);
 
@@ -1779,11 +1798,12 @@ static inline int may_lookup(struct user_namespace *mnt_userns,
 			     struct nameidata *nd)
 {
 	if (nd->flags & LOOKUP_RCU) {
-		int err = inode_permission(mnt_userns, nd->inode, MAY_EXEC|MAY_NOT_BLOCK);
+		int err = inode_permission2(nd->path.mnt, nd->inode,
+					    MAY_EXEC | MAY_NOT_BLOCK);
 		if (err != -ECHILD || !try_to_unlazy(nd))
 			return err;
 	}
-	return inode_permission(mnt_userns, nd->inode, MAY_EXEC);
+	return inode_permission2(nd->path.mnt, nd->inode, MAY_EXEC);
 }
 
 static int reserve_stack(struct nameidata *nd, struct path *link, unsigned seq)
@@ -3030,8 +3050,8 @@ EXPORT_SYMBOL(__check_sticky);
  * 11. We don't allow removal of NFS sillyrenamed files; it's handled by
  *     nfs_async_unlink().
  */
-static int may_delete(struct user_namespace *mnt_userns, struct inode *dir,
-		      struct dentry *victim, bool isdir)
+static int may_delete(struct vfsmount *mnt, struct user_namespace *mnt_userns,
+		      struct inode *dir, struct dentry *victim, bool isdir)
 {
 	struct inode *inode = d_backing_inode(victim);
 	int error;
@@ -3049,7 +3069,7 @@ static int may_delete(struct user_namespace *mnt_userns, struct inode *dir,
 
 	audit_inode_child(dir, victim, AUDIT_TYPE_CHILD_DELETE);
 
-	error = inode_permission(mnt_userns, dir, MAY_WRITE | MAY_EXEC);
+	error = __inode_permission2(mnt, mnt_userns, dir, MAY_WRITE | MAY_EXEC);
 	if (error)
 		return error;
 	if (IS_APPEND(dir))
@@ -3082,7 +3102,8 @@ static int may_delete(struct user_namespace *mnt_userns, struct inode *dir,
  *  4. We should have write and exec permissions on dir
  *  5. We can't do it if dir is immutable (done in permission())
  */
-static inline int may_create(struct user_namespace *mnt_userns,
+static inline int may_create(struct vfsmount *mnt,
+			     struct user_namespace *mnt_userns,
 			     struct inode *dir, struct dentry *child)
 {
 	audit_inode_child(dir, child, AUDIT_TYPE_CHILD_CREATE);
@@ -3093,7 +3114,7 @@ static inline int may_create(struct user_namespace *mnt_userns,
 	if (!fsuidgid_has_mapping(dir->i_sb, mnt_userns))
 		return -EOVERFLOW;
 
-	return inode_permission(mnt_userns, dir, MAY_WRITE | MAY_EXEC);
+	return __inode_permission2(mnt, mnt_userns, dir, MAY_WRITE | MAY_EXEC);
 }
 
 static struct dentry *lock_two_directories(struct dentry *p1, struct dentry *p2)
@@ -3255,10 +3276,11 @@ static inline umode_t vfs_prepare_mode(struct user_namespace *mnt_userns,
  * On non-idmapped mounts or if permission checking is to be performed on the
  * raw inode simply passs init_user_ns.
  */
-int vfs_create(struct user_namespace *mnt_userns, struct inode *dir,
-	       struct dentry *dentry, umode_t mode, bool want_excl)
+static int __vfs_create(struct vfsmount *mnt, struct user_namespace *mnt_userns,
+			struct inode *dir, struct dentry *dentry, umode_t mode,
+			bool want_excl)
 {
-	int error = may_create(mnt_userns, dir, dentry);
+	int error = may_create(mnt, mnt_userns, dir, dentry);
 	if (error)
 		return error;
 
@@ -3274,6 +3296,12 @@ int vfs_create(struct user_namespace *mnt_userns, struct inode *dir,
 		fsnotify_create(dir, dentry);
 	return error;
 }
+
+int vfs_create(struct user_namespace *mnt_userns, struct inode *dir,
+	       struct dentry *dentry, umode_t mode, bool want_excl)
+{
+	return __vfs_create(NULL, mnt_userns, dir, dentry, mode, want_excl);
+}
 EXPORT_SYMBOL_NS(vfs_create, ANDROID_GKI_VFS_EXPORT_ONLY);
 
 int vfs_mkobj(struct dentry *dentry, umode_t mode,
@@ -3281,7 +3309,7 @@ int vfs_mkobj(struct dentry *dentry, umode_t mode,
 		void *arg)
 {
 	struct inode *dir = dentry->d_parent->d_inode;
-	int error = may_create(&init_user_ns, dir, dentry);
+	int error = may_create(NULL, &init_user_ns, dir, dentry);
 	if (error)
 		return error;
 
@@ -3339,7 +3367,7 @@ static int may_open(struct user_namespace *mnt_userns, const struct path *path,
 		break;
 	}
 
-	error = inode_permission(mnt_userns, inode, MAY_OPEN | acc_mode);
+	error = inode_permission2(path->mnt, inode, MAY_OPEN | acc_mode);
 	if (error)
 		return error;
 
@@ -3372,9 +3400,9 @@ static int handle_truncate(struct user_namespace *mnt_userns, struct file *filp)
 	 */
 	error = security_path_truncate(path);
 	if (!error) {
-		error = do_truncate(mnt_userns, path->dentry, 0,
-				    ATTR_MTIME|ATTR_CTIME|ATTR_OPEN,
-				    filp);
+		error = do_truncate2(path->mnt, path->dentry, 0,
+				     ATTR_MTIME|ATTR_CTIME|ATTR_OPEN,
+				     filp);
 	}
 	put_write_access(inode);
 	return error;
@@ -3398,8 +3426,8 @@ static int may_o_create(struct user_namespace *mnt_userns,
 	if (!fsuidgid_has_mapping(dir->dentry->d_sb, mnt_userns))
 		return -EOVERFLOW;
 
-	error = inode_permission(mnt_userns, dir->dentry->d_inode,
-				 MAY_WRITE | MAY_EXEC);
+	error = inode_permission2(dir->mnt, dir->dentry->d_inode,
+				  MAY_WRITE | MAY_EXEC);
 	if (error)
 		return error;
 
@@ -4136,11 +4164,12 @@ EXPORT_SYMBOL(user_path_create);
  * On non-idmapped mounts or if permission checking is to be performed on the
  * raw inode simply passs init_user_ns.
  */
-int vfs_mknod(struct user_namespace *mnt_userns, struct inode *dir,
-	      struct dentry *dentry, umode_t mode, dev_t dev)
+static int __vfs_mknod(struct vfsmount *mnt, struct user_namespace *mnt_userns,
+		       struct inode *dir, struct dentry *dentry, umode_t mode,
+		       dev_t dev)
 {
 	bool is_whiteout = S_ISCHR(mode) && dev == WHITEOUT_DEV;
-	int error = may_create(mnt_userns, dir, dentry);
+	int error = may_create(mnt, mnt_userns, dir, dentry);
 
 	if (error)
 		return error;
@@ -4165,6 +4194,12 @@ int vfs_mknod(struct user_namespace *mnt_userns, struct inode *dir,
 	if (!error)
 		fsnotify_create(dir, dentry);
 	return error;
+}
+
+int vfs_mknod(struct user_namespace *mnt_userns, struct inode *dir,
+	      struct dentry *dentry, umode_t mode, dev_t dev)
+{
+	return __vfs_mknod(NULL, mnt_userns, dir, dentry, mode, dev);
 }
 EXPORT_SYMBOL(vfs_mknod);
 
@@ -4211,18 +4246,21 @@ retry:
 	mnt_userns = mnt_user_ns(path.mnt);
 	switch (mode & S_IFMT) {
 		case 0: case S_IFREG:
-			error = vfs_create(mnt_userns, path.dentry->d_inode,
-					   dentry, mode, true);
+			error = __vfs_create(path.mnt, mnt_userns,
+					     path.dentry->d_inode,
+					     dentry, mode, true);
 			if (!error)
 				ima_post_path_mknod(mnt_userns, dentry);
 			break;
 		case S_IFCHR: case S_IFBLK:
-			error = vfs_mknod(mnt_userns, path.dentry->d_inode,
-					  dentry, mode, new_decode_dev(dev));
+			error = __vfs_mknod(path.mnt, mnt_userns,
+					    path.dentry->d_inode,
+					    dentry, mode, new_decode_dev(dev));
 			break;
 		case S_IFIFO: case S_IFSOCK:
-			error = vfs_mknod(mnt_userns, path.dentry->d_inode,
-					  dentry, mode, 0);
+			error = __vfs_mknod(path.mnt, mnt_userns,
+					    path.dentry->d_inode,
+					    dentry, mode, 0);
 			break;
 	}
 out2:
@@ -4262,10 +4300,10 @@ SYSCALL_DEFINE3(mknod, const char __user *, filename, umode_t, mode, unsigned, d
  * On non-idmapped mounts or if permission checking is to be performed on the
  * raw inode simply passs init_user_ns.
  */
-int vfs_mkdir(struct user_namespace *mnt_userns, struct inode *dir,
-	      struct dentry *dentry, umode_t mode)
+static int __vfs_mkdir(struct vfsmount *mnt, struct user_namespace *mnt_userns,
+		       struct inode *dir, struct dentry *dentry, umode_t mode)
 {
-	int error = may_create(mnt_userns, dir, dentry);
+	int error = may_create(mnt, mnt_userns, dir, dentry);
 	unsigned max_links = dir->i_sb->s_max_links;
 
 	if (error)
@@ -4287,6 +4325,12 @@ int vfs_mkdir(struct user_namespace *mnt_userns, struct inode *dir,
 		fsnotify_mkdir(dir, dentry);
 	return error;
 }
+
+int vfs_mkdir(struct user_namespace *mnt_userns, struct inode *dir,
+	      struct dentry *dentry, umode_t mode)
+{
+	return __vfs_mkdir(NULL, mnt_userns, dir, dentry, mode);
+}
 EXPORT_SYMBOL_NS(vfs_mkdir, ANDROID_GKI_VFS_EXPORT_ONLY);
 
 int do_mkdirat(int dfd, struct filename *name, umode_t mode)
@@ -4307,8 +4351,8 @@ retry:
 	if (!error) {
 		struct user_namespace *mnt_userns;
 		mnt_userns = mnt_user_ns(path.mnt);
-		error = vfs_mkdir(mnt_userns, path.dentry->d_inode, dentry,
-				  mode);
+		error = __vfs_mkdir(path.mnt, mnt_userns, path.dentry->d_inode,
+				    dentry, mode);
 	}
 	done_path_create(&path, dentry);
 	if (retry_estale(error, lookup_flags)) {
@@ -4344,10 +4388,10 @@ SYSCALL_DEFINE2(mkdir, const char __user *, pathname, umode_t, mode)
  * On non-idmapped mounts or if permission checking is to be performed on the
  * raw inode simply passs init_user_ns.
  */
-int vfs_rmdir(struct user_namespace *mnt_userns, struct inode *dir,
-		     struct dentry *dentry)
+static int __vfs_rmdir(struct vfsmount *mnt, struct user_namespace *mnt_userns,
+		       struct inode *dir, struct dentry *dentry)
 {
-	int error = may_delete(mnt_userns, dir, dentry, 1);
+	int error = may_delete(mnt, mnt_userns, dir, dentry, 1);
 
 	if (error)
 		return error;
@@ -4381,6 +4425,12 @@ out:
 	if (!error)
 		d_delete_notify(dir, dentry);
 	return error;
+}
+
+int vfs_rmdir(struct user_namespace *mnt_userns, struct inode *dir,
+		     struct dentry *dentry)
+{
+	return __vfs_rmdir(NULL, mnt_userns, dir, dentry);
 }
 EXPORT_SYMBOL_NS(vfs_rmdir, ANDROID_GKI_VFS_EXPORT_ONLY);
 
@@ -4427,7 +4477,7 @@ retry:
 	if (error)
 		goto exit4;
 	mnt_userns = mnt_user_ns(path.mnt);
-	error = vfs_rmdir(mnt_userns, path.dentry->d_inode, dentry);
+	error = __vfs_rmdir(path.mnt, mnt_userns, path.dentry->d_inode, dentry);
 exit4:
 	dput(dentry);
 exit3:
@@ -4474,11 +4524,12 @@ SYSCALL_DEFINE1(rmdir, const char __user *, pathname)
  * On non-idmapped mounts or if permission checking is to be performed on the
  * raw inode simply passs init_user_ns.
  */
-int vfs_unlink(struct user_namespace *mnt_userns, struct inode *dir,
-	       struct dentry *dentry, struct inode **delegated_inode)
+static int __vfs_unlink(struct vfsmount *mnt, struct user_namespace *mnt_userns,
+			struct inode *dir, struct dentry *dentry,
+			struct inode **delegated_inode)
 {
 	struct inode *target = dentry->d_inode;
-	int error = may_delete(mnt_userns, dir, dentry, 0);
+	int error = may_delete(mnt, mnt_userns, dir, dentry, 0);
 
 	if (error)
 		return error;
@@ -4516,6 +4567,12 @@ out:
 	}
 
 	return error;
+}
+
+int vfs_unlink(struct user_namespace *mnt_userns, struct inode *dir,
+	       struct dentry *dentry, struct inode **delegated_inode)
+{
+	return __vfs_unlink(NULL, mnt_userns, dir, dentry, delegated_inode);
 }
 EXPORT_SYMBOL_NS(vfs_unlink, ANDROID_GKI_VFS_EXPORT_ONLY);
 
@@ -4565,8 +4622,8 @@ retry_deleg:
 		if (error)
 			goto exit3;
 		mnt_userns = mnt_user_ns(path.mnt);
-		error = vfs_unlink(mnt_userns, path.dentry->d_inode, dentry,
-				   &delegated_inode);
+		error = __vfs_unlink(path.mnt, mnt_userns, path.dentry->d_inode,
+				     dentry, &delegated_inode);
 exit3:
 		dput(dentry);
 	}
@@ -4631,10 +4688,11 @@ SYSCALL_DEFINE1(unlink, const char __user *, pathname)
  * On non-idmapped mounts or if permission checking is to be performed on the
  * raw inode simply passs init_user_ns.
  */
-int vfs_symlink(struct user_namespace *mnt_userns, struct inode *dir,
-		struct dentry *dentry, const char *oldname)
+static int __vfs_symlink(struct vfsmount *mnt,
+			 struct user_namespace *mnt_userns, struct inode *dir,
+			 struct dentry *dentry, const char *oldname)
 {
-	int error = may_create(mnt_userns, dir, dentry);
+	int error = may_create(mnt, mnt_userns, dir, dentry);
 
 	if (error)
 		return error;
@@ -4650,6 +4708,12 @@ int vfs_symlink(struct user_namespace *mnt_userns, struct inode *dir,
 	if (!error)
 		fsnotify_create(dir, dentry);
 	return error;
+}
+
+int vfs_symlink(struct user_namespace *mnt_userns, struct inode *dir,
+		struct dentry *dentry, const char *oldname)
+{
+	return __vfs_symlink(NULL, mnt_userns, dir, dentry, oldname);
 }
 EXPORT_SYMBOL(vfs_symlink);
 
@@ -4675,8 +4739,9 @@ retry:
 		struct user_namespace *mnt_userns;
 
 		mnt_userns = mnt_user_ns(path.mnt);
-		error = vfs_symlink(mnt_userns, path.dentry->d_inode, dentry,
-				    from->name);
+		error = __vfs_symlink(path.mnt, mnt_userns,
+				      path.dentry->d_inode, dentry,
+				      from->name);
 	}
 	done_path_create(&path, dentry);
 	if (retry_estale(error, lookup_flags)) {
@@ -4726,9 +4791,10 @@ SYSCALL_DEFINE2(symlink, const char __user *, oldname, const char __user *, newn
  * On non-idmapped mounts or if permission checking is to be performed on the
  * raw inode simply passs init_user_ns.
  */
-int vfs_link(struct dentry *old_dentry, struct user_namespace *mnt_userns,
-	     struct inode *dir, struct dentry *new_dentry,
-	     struct inode **delegated_inode)
+static int __vfs_link(struct vfsmount *mnt, struct dentry *old_dentry,
+		      struct user_namespace *mnt_userns, struct inode *dir,
+		      struct dentry *new_dentry,
+		      struct inode **delegated_inode)
 {
 	struct inode *inode = old_dentry->d_inode;
 	unsigned max_links = dir->i_sb->s_max_links;
@@ -4737,7 +4803,7 @@ int vfs_link(struct dentry *old_dentry, struct user_namespace *mnt_userns,
 	if (!inode)
 		return -ENOENT;
 
-	error = may_create(mnt_userns, dir, new_dentry);
+	error = may_create(mnt, mnt_userns, dir, new_dentry);
 	if (error)
 		return error;
 
@@ -4786,6 +4852,14 @@ int vfs_link(struct dentry *old_dentry, struct user_namespace *mnt_userns,
 	if (!error)
 		fsnotify_link(dir, inode, new_dentry);
 	return error;
+}
+
+int vfs_link(struct dentry *old_dentry, struct user_namespace *mnt_userns,
+	     struct inode *dir, struct dentry *new_dentry,
+	     struct inode **delegated_inode)
+{
+	return __vfs_link(NULL, old_dentry, mnt_userns, dir, new_dentry,
+			  delegated_inode);
 }
 EXPORT_SYMBOL_NS(vfs_link, ANDROID_GKI_VFS_EXPORT_ONLY);
 
@@ -4845,8 +4919,9 @@ retry:
 	error = security_path_link(old_path.dentry, &new_path, new_dentry);
 	if (error)
 		goto out_dput;
-	error = vfs_link(old_path.dentry, mnt_userns, new_path.dentry->d_inode,
-			 new_dentry, &delegated_inode);
+	error = __vfs_link(new_path.mnt, old_path.dentry, mnt_userns,
+			   new_path.dentry->d_inode, new_dentry,
+			   &delegated_inode);
 out_dput:
 	done_path_create(&new_path, new_dentry);
 	if (delegated_inode) {
@@ -4947,20 +5022,22 @@ int vfs_rename(struct renamedata *rd)
 	if (source == target)
 		return 0;
 
-	error = may_delete(rd->old_mnt_userns, old_dir, old_dentry, is_dir);
+	error = may_delete(rd->mnt, rd->old_mnt_userns, old_dir, old_dentry,
+			   is_dir);
 	if (error)
 		return error;
 
 	if (!target) {
-		error = may_create(rd->new_mnt_userns, new_dir, new_dentry);
+		error = may_create(rd->mnt, rd->new_mnt_userns, new_dir,
+				   new_dentry);
 	} else {
 		new_is_dir = d_is_dir(new_dentry);
 
 		if (!(flags & RENAME_EXCHANGE))
-			error = may_delete(rd->new_mnt_userns, new_dir,
+			error = may_delete(rd->mnt, rd->new_mnt_userns, new_dir,
 					   new_dentry, is_dir);
 		else
-			error = may_delete(rd->new_mnt_userns, new_dir,
+			error = may_delete(rd->mnt, rd->new_mnt_userns, new_dir,
 					   new_dentry, new_is_dir);
 	}
 	if (error)
@@ -4975,14 +5052,14 @@ int vfs_rename(struct renamedata *rd)
 	 */
 	if (new_dir != old_dir) {
 		if (is_dir) {
-			error = inode_permission(rd->old_mnt_userns, source,
-						 MAY_WRITE);
+			error = __inode_permission2(rd->mnt, rd->old_mnt_userns,
+						    source, MAY_WRITE);
 			if (error)
 				return error;
 		}
 		if ((flags & RENAME_EXCHANGE) && new_is_dir) {
-			error = inode_permission(rd->new_mnt_userns, target,
-						 MAY_WRITE);
+			error = __inode_permission2(rd->mnt, rd->new_mnt_userns,
+						    target, MAY_WRITE);
 			if (error)
 				return error;
 		}
@@ -5202,6 +5279,7 @@ retry_deleg:
 	rd.new_mnt_userns  = mnt_user_ns(new_path.mnt);
 	rd.delegated_inode = &delegated_inode;
 	rd.flags	   = flags;
+	rd.mnt		   = old_path.mnt;
 	error = vfs_rename(&rd);
 exit5:
 	dput(new_dentry);
