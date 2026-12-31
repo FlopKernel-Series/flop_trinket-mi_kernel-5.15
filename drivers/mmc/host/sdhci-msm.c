@@ -4952,8 +4952,11 @@ static int mmc_partial_init(struct mmc_host *mmc)
 	mmc_set_clock(mmc, msm_host->cached_ios.clock);
 	mmc_set_bus_mode(mmc, msm_host->cached_ios.bus_mode);
 
-	if (!mmc_card_hs400es(card) &&
-			(mmc_card_hs200(card) || mmc_card_hs400(card))) {
+	/*
+	 * HS400 restores the saved phase via sdhci_msm_hs400
+	 * CMD21 tuning is only valid in HS200 mode
+	 */
+	if (mmc_card_hs200(card)) {
 		err = mmc_execute_tuning(card);
 		if (err) {
 			pr_err("%s: tuning execution failed: %d\n",
