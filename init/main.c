@@ -393,6 +393,30 @@ bool is_dma_buf_env(void)
 }
 EXPORT_SYMBOL_GPL(is_dma_buf_env);
 
+static bool sdcardfs_enabled;
+
+static int __init set_sdcardfs(char *val)
+{
+	int tmp = sdcardfs_enabled;
+
+	if (!val) {
+		sdcardfs_enabled = true;
+		return 0;
+	}
+
+	if (get_option(&val, &tmp))
+		sdcardfs_enabled = !!tmp;
+
+	return 0;
+}
+early_param("sdcardfs", set_sdcardfs);
+
+bool is_sdcardfs_enabled(void)
+{
+	return sdcardfs_enabled;
+}
+EXPORT_SYMBOL_GPL(is_sdcardfs_enabled);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;

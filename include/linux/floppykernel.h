@@ -22,6 +22,7 @@ bool msm_perf_disabled(void);
 bool is_using_legacy_ir_hal(void);
 bool is_modem_dead(void);
 bool is_dma_buf_env(void);
+bool is_sdcardfs_enabled(void);
 
 extern struct static_key_false legacy_timestamp_key;
 static inline bool is_legacy_timestamp_fast(void)

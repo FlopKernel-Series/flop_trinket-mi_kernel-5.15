@@ -19,6 +19,7 @@
  */
 
 #include "sdcardfs.h"
+#include <linux/floppykernel.h>
 #include <linux/fs_context.h>
 #include <linux/fs_parser.h>
 #include <linux/fscrypt.h>
@@ -412,6 +413,11 @@ static int __init init_sdcardfs_fs(void)
 {
 	int err;
 
+	if (!is_sdcardfs_enabled()) {
+		pr_info("sdcardfs: not registering (sdcardfs=0)\n");
+		return 0;
+	}
+
 	pr_info("Registering sdcardfs " SDCARDFS_VERSION "\n");
 
 	err = sdcardfs_init_inode_cache();
@@ -435,6 +441,9 @@ out:
 
 static void __exit exit_sdcardfs_fs(void)
 {
+	if (!is_sdcardfs_enabled())
+		return;
+
 	sdcardfs_destroy_inode_cache();
 	sdcardfs_destroy_dentry_cache();
 	packagelist_exit();
