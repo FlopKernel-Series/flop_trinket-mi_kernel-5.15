@@ -50,6 +50,9 @@ static unsigned int fscrypt_get_dun_bytes(const struct fscrypt_info *ci)
 	unsigned int flags = fscrypt_policy_flags(&ci->ci_policy);
 	int ino_bits = 64, lblk_bits = 64;
 
+	if (fscrypt_is_legacy_ice(&ci->ci_policy))
+		return sizeof(__le32);
+
 	if (flags & FSCRYPT_POLICY_FLAG_DIRECT_KEY)
 		return offsetofend(union fscrypt_iv, nonce);
 
@@ -116,7 +119,10 @@ int fscrypt_select_encryption_impl(struct fscrypt_info *ci,
 	fscrypt_get_devices(sb, num_devs, devs);
 
 	for (i = 0; i < num_devs; i++) {
-		if (!blk_crypto_config_supported(devs[i], &crypto_cfg))
+		/* Fallback computes different ciphertext for legacy ICE */
+		if (fscrypt_is_legacy_ice(&ci->ci_policy) ?
+		    !blk_ksm_crypto_cfg_supported(devs[i]->ksm, &crypto_cfg) :
+		    !blk_crypto_config_supported(devs[i], &crypto_cfg))
 			goto out_free_devs;
 	}
 

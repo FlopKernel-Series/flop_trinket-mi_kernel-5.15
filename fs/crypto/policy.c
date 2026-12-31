@@ -14,6 +14,7 @@
 #include <linux/seq_file.h>
 #include <linux/string.h>
 #include <linux/mount.h>
+#include <linux/init.h>
 #include "fscrypt_private.h"
 
 /**
@@ -29,7 +30,26 @@ bool fscrypt_policies_equal(const union fscrypt_policy *policy1,
 	if (policy1->version != policy2->version)
 		return false;
 
+	/* Legacy ICE ignores the inode-hash flag when matching policies */
+	if (fscrypt_is_legacy_ice(policy1) && fscrypt_is_legacy_ice(policy2)) {
+		union fscrypt_policy a = *policy1, b = *policy2;
+
+		a.v1.flags &= ~FSCRYPT_POLICY_FLAG_IV_INO_LBLK_32;
+		b.v1.flags &= ~FSCRYPT_POLICY_FLAG_IV_INO_LBLK_32;
+		return !memcmp(&a, &b, sizeof(a.v1));
+	}
+
 	return !memcmp(policy1, policy2, fscrypt_policy_size(policy1));
+}
+
+bool fscrypt_boot_device_is_sdhci(void)
+{
+	const char *p = strstr(saved_command_line, "androidboot.bootdevice=");
+
+	if (!p)
+		return false;
+	p += strlen("androidboot.bootdevice=");
+	return strnstr(p, "sdhci", strcspn(p, " \t\n")) != NULL;
 }
 
 static const union fscrypt_policy *
@@ -54,11 +74,19 @@ static bool fscrypt_valid_enc_modes_v1(u32 contents_mode, u32 filenames_mode)
 	    filenames_mode == FSCRYPT_MODE_ADIANTUM)
 		return true;
 
+	if (contents_mode == FSCRYPT_MODE_PRIVATE &&
+	    filenames_mode == FSCRYPT_MODE_AES_256_CTS)
+		return true;
+
 	return false;
 }
 
 static bool fscrypt_valid_enc_modes_v2(u32 contents_mode, u32 filenames_mode)
 {
+	if (contents_mode == FSCRYPT_MODE_PRIVATE ||
+	    filenames_mode == FSCRYPT_MODE_PRIVATE)
+		return false;
+
 	if (contents_mode == FSCRYPT_MODE_AES_256_XTS &&
 	    filenames_mode == FSCRYPT_MODE_AES_256_HCTR2)
 		return true;
@@ -138,6 +166,9 @@ static bool supported_iv_ino_lblk_policy(const struct fscrypt_policy_v2 *policy,
 static bool fscrypt_supported_v1_policy(const struct fscrypt_policy_v1 *policy,
 					const struct inode *inode)
 {
+	u8 valid_flags = FSCRYPT_POLICY_FLAGS_PAD_MASK |
+			 FSCRYPT_POLICY_FLAG_DIRECT_KEY;
+
 	if (!fscrypt_valid_enc_modes_v1(policy->contents_encryption_mode,
 				     policy->filenames_encryption_mode)) {
 		fscrypt_warn(inode,
@@ -147,8 +178,19 @@ static bool fscrypt_supported_v1_policy(const struct fscrypt_policy_v1 *policy,
 		return false;
 	}
 
-	if (policy->flags & ~(FSCRYPT_POLICY_FLAGS_PAD_MASK |
-			      FSCRYPT_POLICY_FLAG_DIRECT_KEY)) {
+	if (policy->contents_encryption_mode == FSCRYPT_MODE_PRIVATE &&
+	    (strcmp(inode->i_sb->s_type->name, "f2fs") ||
+	     !fscrypt_boot_device_is_sdhci())) {
+		fscrypt_warn(inode,
+			     "Legacy ICE is only supported with f2fs on eMMC");
+		return false;
+	}
+
+	if (policy->contents_encryption_mode == FSCRYPT_MODE_PRIVATE)
+		valid_flags = FSCRYPT_POLICY_FLAGS_PAD_MASK |
+			      FSCRYPT_POLICY_FLAG_IV_INO_LBLK_32;
+
+	if (policy->flags & ~valid_flags) {
 		fscrypt_warn(inode, "Unsupported encryption flags (0x%02x)",
 			     policy->flags);
 		return false;

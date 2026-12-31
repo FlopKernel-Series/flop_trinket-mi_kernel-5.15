@@ -25,6 +25,8 @@
 #include <keys/user-type.h>
 #include <linux/hashtable.h>
 #include <linux/scatterlist.h>
+#include <linux/siphash.h>
+#include <crypto/sha2.h>
 
 #include "fscrypt_private.h"
 
@@ -288,8 +290,48 @@ out:
 	return err;
 }
 
+/* Cancel QTI TZ's byte swap of standard key words */
+static int setup_v1_file_key_legacy_ice(struct fscrypt_info *ci,
+					const u8 *raw_master_key)
+{
+	u32 key[FSCRYPT_MAX_KEY_SIZE / sizeof(u32)];
+	int err, i;
+
+	if (!fscrypt_using_inline_encryption(ci))
+		return -EOPNOTSUPP;
+
+	if (ci->ci_policy.v1.flags & FSCRYPT_POLICY_FLAG_IV_INO_LBLK_32) {
+		union {
+			siphash_key_t k;
+			u8 bytes[SHA256_DIGEST_SIZE];
+		} ino_hash_key;
+
+		/* eMMC IV_INO_LBLK_32 hashes i_ino with SHA-256/SipHash */
+		if (WARN_ON_ONCE(!ci->ci_inode->i_ino))
+			return -EINVAL;
+
+		sha256(raw_master_key, ci->ci_mode->keysize / 2,
+		       ino_hash_key.bytes);
+		ci->ci_hashed_ino = siphash_1u64(ci->ci_inode->i_ino,
+						 &ino_hash_key.k);
+		memzero_explicit(&ino_hash_key, sizeof(ino_hash_key));
+	}
+
+	memcpy(key, raw_master_key, sizeof(key));
+	for (i = 0; i < ARRAY_SIZE(key); i++)
+		__cpu_to_be32s(&key[i]);
+
+	err = setup_v1_file_key_direct(ci, (const u8 *)key);
+	memzero_explicit(key, sizeof(key));
+	return err;
+}
+
 int fscrypt_setup_v1_file_key(struct fscrypt_info *ci, const u8 *raw_master_key)
 {
+	if (S_ISREG(ci->ci_inode->i_mode) &&
+	    fscrypt_is_legacy_ice(&ci->ci_policy))
+		return setup_v1_file_key_legacy_ice(ci, raw_master_key);
+
 	if (ci->ci_policy.v1.flags & FSCRYPT_POLICY_FLAG_DIRECT_KEY)
 		return setup_v1_file_key_direct(ci, raw_master_key);
 	else

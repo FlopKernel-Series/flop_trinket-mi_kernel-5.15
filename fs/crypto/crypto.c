@@ -84,11 +84,17 @@ void fscrypt_generate_iv(union fscrypt_iv *iv, u64 lblk_num,
 
 	memset(iv, 0, ci->ci_mode->ivsize);
 
-	if (flags & FSCRYPT_POLICY_FLAG_IV_INO_LBLK_64) {
+	if (S_ISREG(ci->ci_inode->i_mode) &&
+	    fscrypt_is_legacy_ice(&ci->ci_policy)) {
+		/* eMMC legacy ICE uses only the low 32 DUN bits */
+		if (flags & FSCRYPT_POLICY_FLAG_IV_INO_LBLK_32)
+			lblk_num = (u32)(ci->ci_hashed_ino + lblk_num);
+	} else if (flags & FSCRYPT_POLICY_FLAG_IV_INO_LBLK_64) {
 		WARN_ON_ONCE(lblk_num > U32_MAX);
 		WARN_ON_ONCE(ci->ci_inode->i_ino > U32_MAX);
 		lblk_num |= (u64)ci->ci_inode->i_ino << 32;
-	} else if (flags & FSCRYPT_POLICY_FLAG_IV_INO_LBLK_32) {
+	} else if ((flags & FSCRYPT_POLICY_FLAG_IV_INO_LBLK_32) &&
+		   !fscrypt_is_legacy_ice(&ci->ci_policy)) {
 		WARN_ON_ONCE(lblk_num > U32_MAX);
 		lblk_num = (u32)(ci->ci_hashed_ino + lblk_num);
 	} else if (flags & FSCRYPT_POLICY_FLAG_DIRECT_KEY) {

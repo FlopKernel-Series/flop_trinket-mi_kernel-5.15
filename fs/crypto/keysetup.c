@@ -61,6 +61,16 @@ struct fscrypt_mode fscrypt_modes[] = {
 	},
 };
 
+/* Keep separate so FSCRYPT_MODE_MAX is unchanged */
+struct fscrypt_mode fscrypt_private_mode = {
+	.friendly_name = "AES-256-XTS (legacy ICE)",
+	.cipher_str = "xts(aes)",
+	.keysize = 64,
+	.security_strength = 32,
+	.ivsize = 16,
+	.blk_crypto_mode = BLK_ENCRYPTION_MODE_AES_256_XTS,
+};
+
 static DEFINE_MUTEX(fscrypt_mode_key_setup_mutex);
 
 static struct fscrypt_mode *
@@ -68,6 +78,9 @@ select_encryption_mode(const union fscrypt_policy *policy,
 		       const struct inode *inode)
 {
 	BUILD_BUG_ON(ARRAY_SIZE(fscrypt_modes) != FSCRYPT_MODE_MAX + 1);
+
+	if (S_ISREG(inode->i_mode) && fscrypt_is_legacy_ice(policy))
+		return &fscrypt_private_mode;
 
 	if (S_ISREG(inode->i_mode))
 		return &fscrypt_modes[fscrypt_policy_contents_mode(policy)];
@@ -513,7 +526,9 @@ static int setup_file_encryption_key(struct fscrypt_info *ci,
 		goto out_release_key;
 	}
 
-	err = fscrypt_select_encryption_impl(ci, mk->mk_secret.is_hw_wrapped);
+	/* Legacy ICE keys are programmed as unwrapped keys */
+	err = fscrypt_select_encryption_impl(ci, mk->mk_secret.is_hw_wrapped &&
+					     !fscrypt_is_legacy_ice(&ci->ci_policy));
 	if (err)
 		goto out_release_key;
 
@@ -723,6 +738,7 @@ int fscrypt_prepare_new_inode(struct inode *dir, struct inode *inode,
 			      bool *encrypt_ret)
 {
 	const union fscrypt_policy *policy;
+	union fscrypt_policy legacy;
 	u8 nonce[FSCRYPT_FILE_NONCE_SIZE];
 
 	policy = fscrypt_policy_to_inherit(dir);
@@ -746,6 +762,14 @@ int fscrypt_prepare_new_inode(struct inode *dir, struct inode *inode,
 	*encrypt_ret = true;
 
 	get_random_bytes(nonce, FSCRYPT_FILE_NONCE_SIZE);
+
+	/* New eMMC legacy ICE inodes inherit hashed-inode IVs */
+	if (fscrypt_is_legacy_ice(policy) && fscrypt_boot_device_is_sdhci()) {
+		legacy = *policy;
+		legacy.v1.flags |= FSCRYPT_POLICY_FLAG_IV_INO_LBLK_32;
+		policy = &legacy;
+	}
+
 	return fscrypt_setup_encryption_info(inode, policy, nonce,
 					     IS_CASEFOLDED(dir) &&
 					     S_ISDIR(inode->i_mode));

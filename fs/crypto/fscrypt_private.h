@@ -637,6 +637,15 @@ struct fscrypt_mode {
 };
 
 extern struct fscrypt_mode fscrypt_modes[];
+extern struct fscrypt_mode fscrypt_private_mode;
+
+static inline bool fscrypt_is_legacy_ice(const union fscrypt_policy *policy)
+{
+	return policy->version == FSCRYPT_POLICY_V1 &&
+	       policy->v1.contents_encryption_mode == FSCRYPT_MODE_PRIVATE;
+}
+
+bool fscrypt_boot_device_is_sdhci(void);
 
 int fscrypt_prepare_key(struct fscrypt_prepared_key *prep_key,
 			const u8 *raw_key, unsigned int raw_key_size,
