@@ -467,7 +467,7 @@ static inline int do_inode_permission(struct vfsmount *mnt,
 				      struct inode *inode, int mask)
 {
 	if (unlikely(!(inode->i_opflags & IOP_FASTPERM))) {
-		if (likely(mnt && !IS_ERR(mnt) && inode->i_op->permission2))
+		if (likely(mnt && inode->i_op->permission2))
 			return inode->i_op->permission2(mnt, inode, mask);
 		if (likely(inode->i_op->permission))
 			return inode->i_op->permission(mnt_userns, inode, mask);
@@ -1104,6 +1104,7 @@ static inline int may_follow_link(struct nameidata *nd, const struct inode *inod
 
 /**
  * safe_hardlink_source - Check for safe hardlink conditions
+ * @mnt:	mount the inode was found from
  * @mnt_userns:	user namespace of the mount the inode was found from
  * @inode: the source inode to hardlink from
  *
@@ -1115,7 +1116,8 @@ static inline int may_follow_link(struct nameidata *nd, const struct inode *inod
  *
  * Otherwise returns true.
  */
-static bool safe_hardlink_source(struct user_namespace *mnt_userns,
+static bool safe_hardlink_source(struct vfsmount *mnt,
+				 struct user_namespace *mnt_userns,
 				 struct inode *inode)
 {
 	umode_t mode = inode->i_mode;
@@ -1133,8 +1135,12 @@ static bool safe_hardlink_source(struct user_namespace *mnt_userns,
 		return false;
 
 	/* Hardlinking to unreadable or unwritable sources is dangerous. */
-	if (inode_permission(mnt_userns, inode, MAY_READ | MAY_WRITE))
+	if (mnt && !IS_ERR(mnt)) {
+		if (inode_permission2(mnt, inode, MAY_READ | MAY_WRITE))
+			return false;
+	} else if (inode_permission(mnt_userns, inode, MAY_READ | MAY_WRITE)) {
 		return false;
+	}
 
 	return true;
 }
@@ -1173,7 +1179,7 @@ int may_linkat(struct user_namespace *mnt_userns, struct path *link)
 	/* Source inode owner (or CAP_FOWNER) can hardlink all they like,
 	 * otherwise, it must be a safe source.
 	 */
-	if (safe_hardlink_source(mnt_userns, inode) ||
+	if (safe_hardlink_source(link->mnt, mnt_userns, inode) ||
 	    inode_owner_or_capable(mnt_userns, inode))
 		return 0;
 
@@ -3784,23 +3790,10 @@ static int do_open(struct nameidata *nd,
 	return error;
 }
 
-/**
- * vfs_tmpfile - create tmpfile
- * @mnt_userns:	user namespace of the mount the inode was found from
- * @dentry:	pointer to dentry of the base directory
- * @mode:	mode of the new tmpfile
- * @open_flag:	flags
- *
- * Create a temporary file.
- *
- * If the inode has been found through an idmapped mount the user namespace of
- * the vfsmount must be passed through @mnt_userns. This function will then take
- * care to map the inode according to @mnt_userns before checking permissions.
- * On non-idmapped mounts or if permission checking is to be performed on the
- * raw inode simply passs init_user_ns.
- */
-struct dentry *vfs_tmpfile(struct user_namespace *mnt_userns,
-			   struct dentry *dentry, umode_t mode, int open_flag)
+static struct dentry *__vfs_tmpfile(struct vfsmount *mnt,
+				    struct user_namespace *mnt_userns,
+				    struct dentry *dentry, umode_t mode,
+				    int open_flag)
 {
 	struct dentry *child = NULL;
 	struct inode *dir = dentry->d_inode;
@@ -3808,7 +3801,11 @@ struct dentry *vfs_tmpfile(struct user_namespace *mnt_userns,
 	int error;
 
 	/* we want directory to be writable */
-	error = inode_permission(mnt_userns, dir, MAY_WRITE | MAY_EXEC);
+	if (mnt && !IS_ERR(mnt))
+		error = inode_permission2(mnt, dir, MAY_WRITE | MAY_EXEC);
+	else
+		error = inode_permission(mnt_userns, dir,
+					 MAY_WRITE | MAY_EXEC);
 	if (error)
 		goto out_err;
 	error = -EOPNOTSUPP;
@@ -3837,6 +3834,27 @@ struct dentry *vfs_tmpfile(struct user_namespace *mnt_userns,
 out_err:
 	dput(child);
 	return ERR_PTR(error);
+}
+
+/**
+ * vfs_tmpfile - create tmpfile
+ * @mnt_userns:	user namespace of the mount the inode was found from
+ * @dentry:	pointer to dentry of the base directory
+ * @mode:	mode of the new tmpfile
+ * @open_flag:	flags
+ *
+ * Create a temporary file.
+ *
+ * If the inode has been found through an idmapped mount the user namespace of
+ * the vfsmount must be passed through @mnt_userns. This function will then take
+ * care to map the inode according to @mnt_userns before checking permissions.
+ * On non-idmapped mounts or if permission checking is to be performed on the
+ * raw inode simply passs init_user_ns.
+ */
+struct dentry *vfs_tmpfile(struct user_namespace *mnt_userns,
+			   struct dentry *dentry, umode_t mode, int open_flag)
+{
+	return __vfs_tmpfile(NULL, mnt_userns, dentry, mode, open_flag);
 }
 EXPORT_SYMBOL(vfs_tmpfile);
 
@@ -3877,7 +3895,8 @@ static int do_tmpfile(struct nameidata *nd, unsigned flags,
 	if (unlikely(error))
 		goto out;
 	mnt_userns = mnt_user_ns(path.mnt);
-	child = vfs_tmpfile(mnt_userns, path.dentry, op->mode, op->open_flag);
+	child = __vfs_tmpfile(path.mnt, mnt_userns, path.dentry,
+			      op->mode, op->open_flag);
 	error = PTR_ERR(child);
 	if (IS_ERR(child))
 		goto out2;

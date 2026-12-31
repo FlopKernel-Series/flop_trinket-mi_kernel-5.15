@@ -83,12 +83,14 @@ static int sdcardfs_parse_param(struct fs_context *fc, struct fs_parameter *para
 		break;
 	case Opt_gid:
 		vfsopts->gid = result.uint_32;
+		fc_opts->gid_set = true;
 		break;
 	case Opt_userid:
 		opts->fs_user_id = result.uint_32;
 		break;
 	case Opt_mask:
 		vfsopts->mask = result.uint_32;
+		fc_opts->mask_set = true;
 		break;
 	case Opt_multiuser:
 		opts->multiuser = true;
@@ -322,7 +324,7 @@ static int sdcardfs_get_tree(struct fs_context *fc)
 
 void *sdcardfs_alloc_mnt_data(void)
 {
-	return kmalloc(sizeof(struct sdcardfs_vfsmount_options), GFP_KERNEL);
+	return kzalloc(sizeof(struct sdcardfs_vfsmount_options), GFP_KERNEL);
 }
 
 void sdcardfs_kill_sb(struct super_block *sb)
@@ -376,7 +378,10 @@ static const struct fs_context_operations sdcardfs_context_options_ops = {
 static int sdcardfs_init_fs_context(struct fs_context *fc)
 {
 	struct sdcardfs_context_options *fc_opts =
-		kmalloc(sizeof(struct sdcardfs_context_options), GFP_KERNEL);
+		kzalloc(sizeof(struct sdcardfs_context_options), GFP_KERNEL);
+
+	if (!fc_opts)
+		return -ENOMEM;
 
 	/* by default, we use AID_MEDIA_RW as uid, gid */
 	fc_opts->opts.fs_low_uid = AID_MEDIA_RW;

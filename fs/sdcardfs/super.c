@@ -131,8 +131,10 @@ static void sdcardfs_update_mnt_data(void *data, struct fs_context *fc)
 	struct sdcardfs_vfsmount_options *opts = data;
 	struct sdcardfs_context_options *fcopts = fc->fs_private;
 
-	opts->gid = fcopts->vfsopts.gid;
-	opts->mask = fcopts->vfsopts.mask;
+	if (fcopts->gid_set)
+		opts->gid = fcopts->vfsopts.gid;
+	if (fcopts->mask_set)
+		opts->mask = fcopts->vfsopts.mask;
 }
 
 /*

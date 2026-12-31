@@ -328,8 +328,9 @@ void setattr_copy(struct user_namespace *mnt_userns, struct inode *inode,
 }
 EXPORT_SYMBOL(setattr_copy);
 
-int may_setattr(struct user_namespace *mnt_userns, struct inode *inode,
-		unsigned int ia_valid)
+static int __may_setattr(struct vfsmount *mnt,
+			 struct user_namespace *mnt_userns,
+			 struct inode *inode, unsigned int ia_valid)
 {
 	int error;
 
@@ -347,12 +348,22 @@ int may_setattr(struct user_namespace *mnt_userns, struct inode *inode,
 			return -EPERM;
 
 		if (!inode_owner_or_capable(mnt_userns, inode)) {
-			error = inode_permission(mnt_userns, inode, MAY_WRITE);
+			if (mnt && !IS_ERR(mnt))
+				error = inode_permission2(mnt, inode, MAY_WRITE);
+			else
+				error = inode_permission(mnt_userns, inode,
+							 MAY_WRITE);
 			if (error)
 				return error;
 		}
 	}
 	return 0;
+}
+
+int may_setattr(struct user_namespace *mnt_userns, struct inode *inode,
+		unsigned int ia_valid)
+{
+	return __may_setattr(NULL, mnt_userns, inode, ia_valid);
 }
 EXPORT_SYMBOL(may_setattr);
 
@@ -399,7 +410,7 @@ static int __notify_change(struct vfsmount *mnt,
 
 	WARN_ON_ONCE(!inode_is_locked(inode));
 
-	error = may_setattr(mnt_userns, inode, ia_valid);
+	error = __may_setattr(mnt, mnt_userns, inode, ia_valid);
 	if (error)
 		return error;
 
